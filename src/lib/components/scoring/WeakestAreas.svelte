@@ -166,9 +166,9 @@
 							></div>
 						</div>
 					</div>
-					<span class="area-score" style="color: {getScoreColor(area.avgScore)}"
-						>{area.avgScore}</span
-					>
+					<span class="area-score" style="color: {getScoreColor(area.avgScore)}">
+						{area.avgScore}
+					</span>
 					{#if area.lowestScore < area.avgScore - 5}
 						<span class="area-worst">
 							{area.lowestPlatform}: {area.lowestScore}

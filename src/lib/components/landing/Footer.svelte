@@ -120,8 +120,10 @@
 					href="https://github.com/sunnypatell/ats-screener"
 					target="_blank"
 					rel="noopener"
-					class="footer-link">Source Code</a
+					class="footer-link"
 				>
+					Source Code
+				</a>
 			</div>
 
 			<!-- resources links -->
@@ -132,14 +134,18 @@
 					href="https://github.com/sunnypatell/ats-screener/issues"
 					target="_blank"
 					rel="noopener"
-					class="footer-link">Report a Bug</a
+					class="footer-link"
 				>
+					Report a Bug
+				</a>
 				<a
 					href="https://github.com/sunnypatell/ats-screener/blob/main/CONTRIBUTING.md"
 					target="_blank"
 					rel="noopener"
-					class="footer-link">Contributing</a
+					class="footer-link"
 				>
+					Contributing
+				</a>
 			</div>
 
 			<!-- legal links -->
@@ -150,14 +156,18 @@
 					href="https://github.com/sunnypatell/ats-screener/blob/main/LICENSE"
 					target="_blank"
 					rel="noopener"
-					class="footer-link">MIT License</a
+					class="footer-link"
 				>
+					MIT License
+				</a>
 				<a
 					href="https://github.com/sunnypatell/ats-screener/blob/main/SECURITY.md"
 					target="_blank"
 					rel="noopener"
-					class="footer-link">Security</a
+					class="footer-link"
 				>
+					Security
+				</a>
 			</div>
 		</div>
 

@@ -93,6 +93,10 @@ updates:
       - dependency-name: '@astrojs/markdown-remark'
         versions:
           - '>=7.3.3'
+      # any starlight bump re-resolves @astrojs/sitemap to 3.7.5+, whose sitemap 10 wants node >=22.22.1
+      - dependency-name: '@astrojs/starlight'
+        versions:
+          - '>=0.42.8'
 
   # ------------------------------------------------------------- actions
   - package-ecosystem: github-actions

@@ -81,14 +81,14 @@
 						<span class="skill-chip">{skill}</span>
 					{/each}
 					{#if !skillsExpanded && resume.skills.length > 30}
-						<button class="skill-chip more" onclick={() => (skillsExpanded = true)}
-							>+{resume.skills.length - 30} more</button
-						>
+						<button class="skill-chip more" onclick={() => (skillsExpanded = true)}>
+							+{resume.skills.length - 30} more
+						</button>
 					{/if}
 					{#if skillsExpanded && resume.skills.length > 30}
-						<button class="skill-chip more" onclick={() => (skillsExpanded = false)}
-							>show less</button
-						>
+						<button class="skill-chip more" onclick={() => (skillsExpanded = false)}>
+							show less
+						</button>
 					{/if}
 				</div>
 			</div>
