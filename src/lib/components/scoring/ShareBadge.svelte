@@ -281,8 +281,10 @@
 								font-weight="700"
 								fill="rgba(255,255,255,0.9)"
 								text-anchor="start"
-								letter-spacing="0.1em">ATS SCREENER</text
+								letter-spacing="0.1em"
 							>
+								ATS SCREENER
+							</text>
 						</g>
 
 						<!-- thin divider -->
@@ -319,8 +321,10 @@
 								text-anchor="middle"
 								dominant-baseline="central"
 								font-weight="700"
-								letter-spacing="0.1em">VERIFIED</text
+								letter-spacing="0.1em"
 							>
+								VERIFIED
+							</text>
 						</g>
 
 						<!-- score ring section -->
@@ -380,8 +384,10 @@
 								font-weight="800"
 								fill={scoreColor}
 								text-anchor="middle"
-								dominant-baseline="central">{avgScore}</text
+								dominant-baseline="central"
 							>
+								{avgScore}
+							</text>
 
 							<!-- /100 label -->
 							<text
@@ -391,8 +397,10 @@
 								font-size="13"
 								font-weight="500"
 								fill="rgba(255,255,255,0.35)"
-								text-anchor="middle">/ 100</text
+								text-anchor="middle"
 							>
+								/ 100
+							</text>
 						</g>
 
 						<!-- verdict -->
@@ -404,8 +412,10 @@
 							font-weight="700"
 							fill={scoreColor}
 							text-anchor="middle"
-							letter-spacing="0.08em">{scoreLabel.toUpperCase()}</text
+							letter-spacing="0.08em"
 						>
+							{scoreLabel.toUpperCase()}
+						</text>
 
 						<!-- systems passed pill -->
 						<g transform="translate(260, 365)">
@@ -427,8 +437,10 @@
 								font-weight="600"
 								fill="rgba(255,255,255,0.7)"
 								text-anchor="middle"
-								dominant-baseline="central">{passCount}/{totalCount} Systems Passed</text
+								dominant-baseline="central"
 							>
+								{passCount}/{totalCount} Systems Passed
+							</text>
 						</g>
 
 						<!-- divider -->
@@ -451,8 +463,10 @@
 								font-weight="600"
 								fill="rgba(255,255,255,0.3)"
 								text-anchor="middle"
-								letter-spacing="0.14em">CANDIDATE</text
+								letter-spacing="0.14em"
 							>
+								CANDIDATE
+							</text>
 							<text
 								x="0"
 								y="24"
@@ -460,8 +474,10 @@
 								font-size="19"
 								font-weight="600"
 								fill="rgba(255,255,255,0.9)"
-								text-anchor="middle">{displayName}</text
+								text-anchor="middle"
 							>
+								{displayName}
+							</text>
 						</g>
 
 						<!-- mode + date row -->
@@ -475,8 +491,10 @@
 									font-weight="600"
 									fill="rgba(255,255,255,0.3)"
 									text-anchor="middle"
-									letter-spacing="0.12em">MODE</text
+									letter-spacing="0.12em"
 								>
+									MODE
+								</text>
 								<text
 									x="0"
 									y="20"
@@ -484,8 +502,10 @@
 									font-size="13"
 									font-weight="500"
 									fill="#06b6d4"
-									text-anchor="middle">{modeLabel}</text
+									text-anchor="middle"
 								>
+									{modeLabel}
+								</text>
 							</g>
 							<line
 								x1="0"
@@ -504,8 +524,10 @@
 									font-weight="600"
 									fill="rgba(255,255,255,0.3)"
 									text-anchor="middle"
-									letter-spacing="0.12em">SCAN DATE</text
+									letter-spacing="0.12em"
 								>
+									SCAN DATE
+								</text>
 								<text
 									x="0"
 									y="20"
@@ -513,8 +535,10 @@
 									font-size="13"
 									font-weight="500"
 									fill="rgba(255,255,255,0.7)"
-									text-anchor="middle">{scanDate}</text
+									text-anchor="middle"
 								>
+									{scanDate}
+								</text>
 							</g>
 						</g>
 
@@ -553,8 +577,10 @@
 										font-size="9.5"
 										font-weight="500"
 										fill="rgba(255,255,255,0.5)"
-										dominant-baseline="central">{result.system}</text
+										dominant-baseline="central"
 									>
+										{result.system}
+									</text>
 									<text
 										x="54"
 										y="1"
@@ -563,8 +589,10 @@
 										font-weight="700"
 										fill={getScoreColor(result.overallScore)}
 										text-anchor="end"
-										dominant-baseline="central">{result.overallScore}</text
+										dominant-baseline="central"
 									>
+										{result.overallScore}
+									</text>
 								</g>
 							{/each}
 						</g>
@@ -588,8 +616,10 @@
 							font-weight="500"
 							fill="#06b6d4"
 							text-anchor="middle"
-							opacity="0.6">ats-screener.vercel.app</text
+							opacity="0.6"
 						>
+							ats-screener.vercel.app
+						</text>
 
 						<text
 							x="260"
@@ -598,8 +628,10 @@
 							font-size="8"
 							font-weight="400"
 							fill="rgba(255,255,255,0.18)"
-							text-anchor="middle">Not an official ATS certification</text
+							text-anchor="middle"
 						>
+							Not an official ATS certification
+						</text>
 					</svg>
 				</div>
 

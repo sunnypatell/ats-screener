@@ -75,3 +75,6 @@ jobs:
         with:
           fail-on-severity: high
           comment-summary-in-pr: on-failure
+          # kit remote functions form dos, fixed only in kit 3.1.1. no remote functions here
+          # (no experimental flag, no .remote.ts), and it blocks every 2.x patch. drop on kit 3
+          allow-ghsas: GHSA-3r8g-jcqq-3p5j

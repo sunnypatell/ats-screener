@@ -124,8 +124,9 @@
 				May Be Filtered
 			</span>
 		{/if}
-		<span class="score-label" style="color: {scoreColor}">{getScoreLabel(result.overallScore)}</span
-		>
+		<span class="score-label" style="color: {scoreColor}">
+			{getScoreLabel(result.overallScore)}
+		</span>
 	</div>
 
 	<!-- category breakdown bars -->
