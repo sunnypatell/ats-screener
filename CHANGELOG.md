@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **groq no longer stores scoring requests.** since 2025-10-15 groq keeps inference inputs and outputs for up to 30 days unless zero data retention is on, and the 0.6.0 privacy notice wrongly said it retained nothing by default. inference zdr is now enabled on the hosted app's groq account (batch and fine-tuning untouched), groq still answers the scoring leg, and the notice says what is actually true.
 
+### Fixed
+
+- **the service worker reinstalled itself on every page load.** sveltekit registers `src/service-worker.ts` on its own, and the root layout registered it a second time with `type: 'module'`. two registrations of one script with different types replace each other, so each page load installed the worker twice and re-downloaded its entire precache. over 30 days that was 5,002 precache runs for 4,221 page loads from about 1,400 visitors. the layout no longer registers it.
+- **the service worker precached the whole docs site for every visitor.** `files` is everything in `static/`, and the docs build is copied into `static/docs`, so 89 of the 149 precached files were docs output: html copies no page requests at those urls, search fragments, the starlight ui. it now precaches the hashed app chunks, the three static files the app shell renders, and the pagefind runtime the navbar search opens with. hashed docs assets are cached on first use. together with the reinstall loop this was 82% of the hosted app's edge requests (about 493k of 604k in 30 days). a first visit went from 254 requests to 64 and every later page load from 201 to 2, with the same offline behaviour.
+- **signing in with google tripped the report-only csp.** firebase auth loads google's `gapi` from `apis.google.com`, which `script-src` did not allow, so each sign-in posted two violations to `/api/csp-report` (97% of the reports logged in a week). that origin is now allowed when firebase is the auth mode, and still absent from the policy when it is not.
+
 ## [0.6.0] - 2026-10-28
 
 audit release. a pass over the commit history, the vercel project and the live services found that production had been scoring on a single provider since mid-august, that resume text was going to google's free tier with the contact block intact while the privacy notice promised otherwise, and that the deployed firestore rules were not the ones in the repo. all three are fixed and verified against the real services, along with a set of smaller gaps. everything still runs on free tiers.

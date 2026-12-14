@@ -1,29 +1,15 @@
 /// <reference lib="webworker" />
 
-// service worker for ats screener PWA.
+// service worker for the ats screener pwa.
 //
-// cache strategy summary:
-// - build assets (js/css chunks from vite):  cache-first. these are content-
-//   hashed, so stale-while-revalidate would waste bandwidth. a new deploy
-//   produces new hashes, which fall through to network automatically.
-// - static files (icons, manifest, fonts from /static): cache-first. same
-//   rationale: file content rarely changes; cache-name versioning ensures a
-//   deploy invalidates them.
-// - /api/* paths: NEVER cached. the analyze endpoint returns LLM-scored
-//   results for a specific resume+JD pair. caching even one response would
-//   make every visitor see the same stale score. always network-only.
-// - cross-origin requests: NEVER cached. we do not control cache-control
-//   headers for external origins and CORS rules could prevent cache writes.
-// - all other same-origin GET (SvelteKit routes, prerendered pages): network-
-//   first with stale fallback. fresh on every load when online; graceful
-//   degradation when offline.
+// - precached on install, served cache-first: the hashed app chunks, the static files the app
+//   shell renders, and the pagefind runtime behind the navbar search.
+// - fingerprinted docs assets: cache-first, filled on first use.
+// - /api/* and cross-origin: never intercepted. a cached /api/analyze response would hand
+//   one visitor's score to the next.
+// - every other same-origin GET: network-first, cached copy as the offline fallback.
 //
-// lifecycle:
-// - install: precache build + static. skipWaiting() so the new SW takes over
-//   immediately on next navigate rather than waiting for all tabs to close.
-// - activate: delete every cache that is not the current version string. this
-//   is the primary cache-busting mechanism on deploy. clients.claim() so the
-//   active SW controls already-open pages without requiring a reload.
+// `version` changes on each deploy, so activate drops the previous deploy's cache.
 
 import { build, files, version } from '$service-worker';
 
@@ -31,22 +17,33 @@ declare const self: ServiceWorkerGlobalScope;
 
 const CACHE_NAME = `cache-${version}`;
 
-// the full precache list: hashed build assets plus static files.
-const PRECACHE_URLS = new Set([...build, ...files]);
+// static files the app shell itself renders, so they have to be there offline
+const SHELL_FILES = new Set(['/favicon.svg', '/manifest.webmanifest', '/thinking-bitmoji.png']);
 
-// install: populate the precache. skipWaiting so we activate immediately.
+// what pagefind loads when the search modal opens. local, so the first search is instant
+const SEARCH_RUNTIME =
+	/^\/docs\/pagefind\/(pagefind\.js|pagefind-worker\.js|wasm\.en\.pagefind|[^/]+\.pf_meta|index\/[^/]+\.pf_index)$/;
+
+// astro and pagefind put a content hash in these names, so a cached copy is never stale
+const FINGERPRINTED = /^\/docs\/(_astro|pagefind\/fragment|pagefind\/index)\//;
+
+// `files` is all of static/, which includes the whole built docs site. precaching all of it
+// cost ~100 requests per install, mostly html copies no page ever requests at those urls
+const PRECACHE_URLS = new Set([
+	...build,
+	...files.filter((file) => SHELL_FILES.has(file) || SEARCH_RUNTIME.test(file))
+]);
+
 self.addEventListener('install', (event: ExtendableEvent) => {
 	event.waitUntil(
 		caches
 			.open(CACHE_NAME)
 			.then((cache) => cache.addAll([...PRECACHE_URLS]))
+			// take over without waiting for every open tab to close
 			.then(() => self.skipWaiting())
 	);
 });
 
-// activate: purge every stale cache (any name != CACHE_NAME).
-// clients.claim() makes this SW the controller for all in-scope pages right
-// away, so the first navigation after an update gets the fresh cache.
 self.addEventListener('activate', (event: ExtendableEvent) => {
 	event.waitUntil(
 		caches
@@ -58,61 +55,62 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
 	);
 });
 
-// fetch: tiered strategy based on request characteristics.
+function store(request: Request, response: Response): void {
+	// put() rejects partial responses
+	if (!response.ok || response.status === 206) return;
+	const copy = response.clone();
+	void caches
+		.open(CACHE_NAME)
+		.then((cache) => cache.put(request, copy))
+		.catch(() => {});
+}
+
+async function cacheFirst(request: Request): Promise<Response> {
+	const cached = await caches.match(request);
+	if (cached) return cached;
+	const response = await fetch(request);
+	store(request, response);
+	return response;
+}
+
+async function networkFirst(request: Request): Promise<Response> {
+	try {
+		const response = await fetch(request);
+		store(request, response);
+		return response;
+	} catch {
+		const cached = await caches.match(request);
+		return (
+			cached ??
+			new Response(
+				'<!doctype html><html><head><title>offline</title></head>' +
+					'<body><h1>you are offline</h1>' +
+					'<p>ats screener requires a network connection to analyze your resume. ' +
+					'please reconnect and try again.</p></body></html>',
+				{
+					status: 503,
+					headers: { 'Content-Type': 'text/html; charset=utf-8' }
+				}
+			)
+		);
+	}
+}
+
 self.addEventListener('fetch', (event: FetchEvent) => {
 	const { request } = event;
 	const url = new URL(request.url);
 
-	// only intercept GET. mutations (POST/PUT/DELETE) must go straight to
-	// the network; caching them would silently drop side effects.
+	// mutations go straight to the network, caching them would drop side effects
 	if (request.method !== 'GET') return;
 
-	// never cache /api/*: LLM responses are user-specific and must be fresh.
-	// caching even one result would serve stale scores to subsequent visitors.
 	if (url.pathname.startsWith('/api/')) return;
 
-	// never cache cross-origin requests. we do not own those cache headers
-	// and CORS errors on cache writes would produce opaque responses that
-	// inflate quota and hide failures.
 	if (url.origin !== self.location.origin) return;
 
-	// cache-first for anything in the precache set (content-hashed build
-	// artifacts and static files). network fallback handles the edge case
-	// where the install precache failed for a specific asset.
-	if (PRECACHE_URLS.has(url.pathname)) {
-		event.respondWith(caches.match(request).then((cached) => cached ?? fetch(request)));
+	if (PRECACHE_URLS.has(url.pathname) || FINGERPRINTED.test(url.pathname)) {
+		event.respondWith(cacheFirst(request));
 		return;
 	}
 
-	// network-first for all other same-origin GETs (SvelteKit route
-	// navigations, prerendered pages, etc.). on success, refresh the cache
-	// entry so offline fallback is always warm. on failure, serve the cached
-	// version if available, else return a minimal 503 page.
-	event.respondWith(
-		fetch(request)
-			.then((response) => {
-				// only cache successful same-origin responses
-				if (response.ok) {
-					const clone = response.clone();
-					caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-				}
-				return response;
-			})
-			.catch(() =>
-				caches.match(request).then(
-					(cached) =>
-						cached ??
-						new Response(
-							'<!doctype html><html><head><title>offline</title></head>' +
-								'<body><h1>you are offline</h1>' +
-								'<p>ats screener requires a network connection to analyze your resume. ' +
-								'please reconnect and try again.</p></body></html>',
-							{
-								status: 503,
-								headers: { 'Content-Type': 'text/html; charset=utf-8' }
-							}
-						)
-				)
-			)
-	);
+	event.respondWith(networkFirst(request));
 });
