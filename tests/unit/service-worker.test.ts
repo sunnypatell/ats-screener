@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -57,10 +57,32 @@ describe('service-worker: structural invariants', () => {
 		expect(sw).toMatch(/origin.*return|return.*origin/s);
 	});
 
+	it('filters the static file list before precaching it', () => {
+		// `files` is all of static/, which includes the built docs site (~90 files). spreading it
+		// straight into the precache made every install ~100 requests heavier.
+		expect(sw).toMatch(/files\s*\.filter\(/);
+		expect(sw).not.toMatch(/\.\.\.files\s*[\],)]/);
+	});
+
 	it('only intercepts GET requests so mutations reach the network', () => {
 		// POST/PUT/DELETE must pass through. the check must be present as a
 		// guard return, not merely as a comment.
 		expect(sw).toMatch(/method.*GET|GET.*method/);
 		expect(sw).toMatch(/method.*return|return.*method/s);
+	});
+});
+
+describe('service-worker: registration', () => {
+	it('is left to sveltekit, never registered a second time by hand', () => {
+		// sveltekit registers src/service-worker.ts on its own. a manual register() with a
+		// different `type` makes the two replace each other, so the worker reinstalls and
+		// re-downloads its whole precache on every page load.
+		const srcDir = join(process.cwd(), 'src');
+		const offenders = (readdirSync(srcDir, { recursive: true }) as string[])
+			.filter((file) => /\.(svelte|ts|js|html)$/.test(file))
+			.filter((file) =>
+				/serviceWorker\s*\.\s*register\s*\(/.test(readFileSync(join(srcDir, file), 'utf-8'))
+			);
+		expect(offenders).toEqual([]);
 	});
 });

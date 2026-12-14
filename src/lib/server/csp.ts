@@ -15,14 +15,23 @@ const FIREBASE_CONNECT_SRC = [
 	'https://*.firebase.com'
 ];
 const FIREBASE_FRAME_SRC = ['https://*.firebaseapp.com', 'https://accounts.google.com'];
+// firebase auth loads google's gapi from here for the sign-in popup. without it every sign-in
+// fired two reports at /api/csp-report
+const FIREBASE_SCRIPT_SRC = ['https://apis.google.com'];
 
 export function buildContentSecurityPolicy(allowFirebase: boolean): string {
 	const connectSrc = ["'self'", ...(allowFirebase ? FIREBASE_CONNECT_SRC : [])];
 	const frameSrc = ["'self'", ...(allowFirebase ? FIREBASE_FRAME_SRC : [])];
+	const scriptSrc = [
+		"'self'",
+		"'unsafe-inline'",
+		"'unsafe-eval'",
+		...(allowFirebase ? FIREBASE_SCRIPT_SRC : [])
+	];
 
 	return [
 		"default-src 'self'",
-		"script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+		`script-src ${scriptSrc.join(' ')}`,
 		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
 		"font-src 'self' https://fonts.gstatic.com",
 		"img-src 'self' data: https:",

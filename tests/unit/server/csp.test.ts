@@ -6,7 +6,8 @@ const FIREBASE_TOKENS = [
 	'*.firebaseio.com',
 	'*.firebaseapp.com',
 	'*.firebase.com',
-	'accounts.google.com'
+	'accounts.google.com',
+	'apis.google.com'
 ];
 
 describe('buildContentSecurityPolicy: firebase mode', () => {
@@ -17,6 +18,12 @@ describe('buildContentSecurityPolicy: firebase mode', () => {
 		expect(csp).toContain('https://*.firebaseio.com');
 		expect(csp).toContain('https://*.firebaseapp.com');
 		expect(csp).toContain('https://accounts.google.com');
+	});
+
+	it('lets firebase auth load gapi, so a sign-in does not report itself', () => {
+		expect(csp).toContain(
+			"script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com;"
+		);
 	});
 });
 
@@ -29,7 +36,8 @@ describe('buildContentSecurityPolicy: no-firebase self-host (#13)', () => {
 		}
 	});
 
-	it('keeps connect-src and frame-src locked to self', () => {
+	it('keeps script-src, connect-src and frame-src locked to self', () => {
+		expect(csp).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval';");
 		expect(csp).toContain("connect-src 'self';");
 		expect(csp).toContain("frame-src 'self';");
 	});
