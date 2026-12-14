@@ -25,7 +25,7 @@ const SEARCH_RUNTIME =
 	/^\/docs\/pagefind\/(pagefind\.js|pagefind-worker\.js|wasm\.en\.pagefind|[^/]+\.pf_meta|index\/[^/]+\.pf_index)$/;
 
 // astro and pagefind put a content hash in these names, so a cached copy is never stale
-const FINGERPRINTED = /^\/docs\/(_astro|pagefind\/fragment|pagefind\/index)\/|\.pf_meta$/;
+const FINGERPRINTED = /^\/docs\/(_astro|pagefind\/fragment|pagefind\/index)\//;
 
 // `files` is all of static/, which includes the whole built docs site. precaching all of it
 // cost ~100 requests per install, mostly html copies no page ever requests at those urls
