@@ -15,7 +15,9 @@ export interface AuthenticatedUser {
 	groups: string[];
 }
 
-export type AuthResult = { ok: true; user: AuthenticatedUser } | { ok: false; message: string };
+// infrastructure: the directory failed before it could judge the password
+export type AuthResult =
+	{ ok: true; user: AuthenticatedUser } | { ok: false; message: string; infrastructure?: true };
 
 export interface ServerAuthProvider {
 	id: 'ldap';

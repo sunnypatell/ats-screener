@@ -15,11 +15,10 @@ import type { Client } from 'ldapts';
 import type { LdapConfig } from './config';
 import type { AuthResult, AuthenticatedUser } from './provider';
 import { normalizeUsername, buildUserSearchFilter, buildGroupMembershipFilter } from './normalize';
-import { mapAdBindError } from './errors';
+import { mapAdBindError, CONNECTION_FAILED } from './errors';
 import { logger } from '$lib/log';
 
 const GENERIC_FAIL = 'Incorrect username or password.';
-const CONNECTION_FAIL = 'Cannot reach the directory server. Check the LDAP configuration.';
 const CLIENT_TIMEOUT_MS = 10_000;
 
 export async function authenticateAgainstLdap(
@@ -43,7 +42,7 @@ export async function authenticateAgainstLdap(
 		({ Client: ClientCtor } = await import('ldapts'));
 	} catch (err) {
 		logger.error('ldap.module_missing', { error: errMsg(err) });
-		return { ok: false, message: 'LDAP support is not installed on this server.' };
+		return directoryFault('LDAP support is not installed on this server.');
 	}
 
 	const tlsOptions = buildTlsOptions(cfg);
@@ -64,7 +63,7 @@ export async function authenticateAgainstLdap(
 			await serviceClient.bind(cfg.bindDN, cfg.bindCredentials);
 		} catch (err) {
 			logger.error('ldap.service_bind_failed', { error: errMsg(err) });
-			return { ok: false, message: CONNECTION_FAIL };
+			return directoryFault(CONNECTION_FAILED);
 		}
 
 		const filter = buildUserSearchFilter(logon, cfg.usernameAttributes);
@@ -100,7 +99,7 @@ export async function authenticateAgainstLdap(
 		};
 	} catch (err) {
 		logger.error('ldap.search_failed', { error: errMsg(err) });
-		return { ok: false, message: 'Sign-in failed. Please try again.' };
+		return directoryFault('Sign-in failed. Please try again.');
 	} finally {
 		await safeUnbind(serviceClient);
 	}
@@ -111,7 +110,10 @@ export async function authenticateAgainstLdap(
 		try {
 			await userClient.bind(userDN, password);
 		} catch (err) {
-			return { ok: false, message: mapAdBindError(err) };
+			const message = mapAdBindError(err);
+			// only a numeric result code is a verdict on the password; the text may quote any dn
+			const judged = typeof (err as { code?: unknown }).code === 'number';
+			return judged ? { ok: false, message } : directoryFault(message);
 		}
 
 		// phase 3: optional group allow-list (nested via matching-rule-in-chain).
@@ -128,7 +130,7 @@ export async function authenticateAgainstLdap(
 				inGroup = searchEntries.length > 0;
 			} catch (err) {
 				logger.error('ldap.group_check_failed', { error: errMsg(err) });
-				return { ok: false, message: 'Sign-in failed during authorization. Please try again.' };
+				return directoryFault('Sign-in failed during authorization. Please try again.');
 			}
 			if (!inGroup) {
 				return { ok: false, message: 'You are not authorized to access this application.' };
@@ -139,6 +141,10 @@ export async function authenticateAgainstLdap(
 	}
 
 	return { ok: true, user };
+}
+
+function directoryFault(message: string): AuthResult {
+	return { ok: false, message, infrastructure: true };
 }
 
 function buildTlsOptions(

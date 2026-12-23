@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	beginLoginAttempt,
 	checkLoginRateLimit,
+	dropLoginAttempt,
 	recordLoginFailure,
 	resetLoginRateLimit,
 	LOGIN_RATE_LIMIT_CONFIG
@@ -42,6 +44,26 @@ describe('checkLoginRateLimit', () => {
 		expect(checkLoginRateLimit(ip).allowed).toBe(false);
 		resetLoginRateLimit(ip);
 		expect(checkLoginRateLimit(ip).allowed).toBe(true);
+	});
+
+	it('holds the tries of attempts in flight, with a short wait', () => {
+		const ip = freshIp();
+		recordLoginFailure(ip);
+		for (let i = 0; i < LOGIN_RATE_LIMIT_CONFIG.MAX_FAILS - 1; i++) beginLoginAttempt(ip);
+		expect(checkLoginRateLimit(ip)).toEqual({ allowed: false, retryAfterSec: 10 });
+		dropLoginAttempt(ip);
+		expect(checkLoginRateLimit(ip).allowed).toBe(true);
+	});
+
+	it('dropping an attempt leaves the real failures counted', () => {
+		const ip = freshIp();
+		dropLoginAttempt(ip);
+		for (let i = 0; i < LOGIN_RATE_LIMIT_CONFIG.MAX_FAILS - 1; i++) recordLoginFailure(ip);
+		beginLoginAttempt(ip);
+		dropLoginAttempt(ip);
+		expect(checkLoginRateLimit(ip).allowed).toBe(true);
+		recordLoginFailure(ip);
+		expect(checkLoginRateLimit(ip).allowed).toBe(false);
 	});
 
 	it('keeps distinct ips independent', () => {

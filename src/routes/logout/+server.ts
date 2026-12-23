@@ -5,6 +5,7 @@ import { SESSION_COOKIE } from '$lib/server/auth/session';
 // clears the session cookie; the client then navigates. inert in firebase/none
 // mode (no such cookie is ever set there).
 export const POST: RequestHandler = async ({ cookies }) => {
-	cookies.delete(SESSION_COOKIE, { path: '/' });
+	// kit marks the deletion secure by default, which browsers ignore on a plain http intranet host
+	cookies.delete(SESSION_COOKIE, { path: '/', secure: false });
 	return new Response(null, { status: 204 });
 };
