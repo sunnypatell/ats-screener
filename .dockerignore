@@ -1,0 +1,8 @@
+node_modules
+docs/node_modules
+.env*
+!.env.example
+.git
+.vercel
+.svelte-kit
+static/docs

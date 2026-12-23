@@ -1,49 +1,15 @@
-# Starlight Starter Kit: Basics
+# ATS Screener docs
 
-[![Built with Starlight](https://astro.badg.es/v2/built-with-starlight/tiny.svg)](https://starlight.astro.build)
+The documentation site, built with [Starlight](https://starlight.astro.build). It is served under `/docs` of the main app.
 
-```
-pnpm create astro@latest -- --template starlight
-```
+Run `pnpm install` at the repo root once first, the docs build stops without the tsconfig it generates. Then:
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
-
-## 🚀 Project Structure
-
-Inside of your Astro + Starlight project, you'll see the following folders and files:
-
-```
-.
-├── public/
-├── src/
-│   ├── assets/
-│   ├── content/
-│   │   └── docs/
-│   └── content.config.ts
-├── astro.config.mjs
-├── package.json
-└── tsconfig.json
+```bash
+cd docs
+pnpm install
+pnpm dev        # http://localhost:4321/docs
 ```
 
-Starlight looks for `.md` or `.mdx` files in the `src/content/docs/` directory. Each file is exposed as a route based on its file name.
+From the repo root, `pnpm build:docs` builds the site into `static/docs`, where the app serves it from. `pnpm build` runs that step for you.
 
-Images can be added to `src/assets/` and embedded in Markdown with a relative link.
-
-Static assets, like favicons, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                | Action                                           |
-| :--------------------- | :----------------------------------------------- |
-| `pnpm install`         | Installs dependencies                            |
-| `pnpm dev`             | Starts local dev server at `localhost:4321`      |
-| `pnpm build`           | Build your production site to `./dist/`          |
-| `pnpm preview`         | Preview your build locally, before deploying     |
-| `pnpm astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `pnpm astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Check out [Starlight’s docs](https://starlight.astro.build/), read [the Astro documentation](https://docs.astro.build), or jump into the [Astro Discord server](https://astro.build/chat).
+Pages live in `src/content/docs/`. The sidebar is listed by hand in `astro.config.mjs`, so a new page needs an entry there. A page with math also needs the KaTeX stylesheet in its frontmatter, see `src/content/docs/scoring/methodology.md`.

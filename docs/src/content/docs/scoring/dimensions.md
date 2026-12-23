@@ -1,6 +1,13 @@
 ---
 title: Scoring Dimensions
 description: The 6 dimensions used to evaluate resumes across all ATS platforms, with per-platform weight breakdowns.
+head:
+  # keep in step with katex in docs/pnpm-lock.yaml
+  - tag: link
+    attrs:
+      rel: stylesheet
+      href: https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.css
+      crossorigin: anonymous
 ---
 
 Every resume is scored across 6 dimensions. Each platform weighs these differently based on how it actually processes resumes. See [Scoring Methodology](/docs/scoring/methodology/) for the full math behind how these combine into a final score.
@@ -94,9 +101,9 @@ $$
 | Fuzzy    | iCIMS                          | Literal match           | Synonym database + canonical forms                     |
 | Semantic | Greenhouse, Lever              | Literal match           | Synonyms + partial string containment ($\geq 3$ chars) |
 
-**Why this matters:** if the JD says "Project Manager" and your resume says "PM":
+**Why this matters:** if the JD says "Kubernetes" and your resume says "K8s":
 
-- **Exact platforms**: miss. "PM" $\neq$ "Project Manager". You need both forms.
+- **Exact platforms**: miss. "K8s" $\neq$ "Kubernetes". You need both forms.
 - **Fuzzy platforms**: hit (synonym match, worth 80%).
 - **Semantic platforms**: hit (synonym match, worth 80%).
 
@@ -121,14 +128,16 @@ Taleo's 0.35 keyword weight combined with exact-only matching is why it has a re
 
 Whether your resume has the standard sections that ATS parsers expect.
 
-**Required sections** (expected by all platforms):
+**Required sections** (the rule-based score is the share of these that are present):
 
-- Contact information (name, email, phone)
-- Professional experience / work history
-- Education
-- Skills / technical skills
+| Platforms                      | Required                               |
+| ------------------------------ | -------------------------------------- |
+| Workday, Taleo, SuccessFactors | Contact, Experience, Education, Skills |
+| iCIMS                          | Contact, Experience, Education         |
+| Greenhouse                     | Experience, Education                  |
+| Lever                          | Experience                             |
 
-**Bonus sections** (improve the score):
+**Bonus sections** (valued by AI scoring; they don't change the rule-based section score, though projects on Greenhouse and a summary on Lever earn a small [quirk bonus](/docs/scoring/methodology/#quirk-adjustments)):
 
 - Summary or objective
 - Certifications
@@ -157,6 +166,10 @@ Quality and relevance of your professional experience.
 
 - Quantified achievements (numbers, percentages, dollar amounts)
 - Action verb usage ("Led," "Built," "Increased" vs "Responsible for")
+- Number of experience bullets
+
+AI scoring also looks at things the rule-based engine does not:
+
 - Recency weighting (recent experience valued more)
 - Relevance to stated field or JD requirements
 - Bullet point quality and specificity
@@ -204,7 +217,7 @@ How well your education section parses and meets expectations.
 The ratio of experience bullets that contain measurable achievements. This dimension is derived directly from the experience analysis:
 
 $$
-d_6 = \begin{cases} \left\lfloor\dfrac{b_q}{b_t} \times 100\right\rfloor & \text{if } b_t > 0 \\[6pt] 0 & \text{if } b_t = 0 \end{cases}
+d_6 = \begin{cases} \text{round}\!\left(\dfrac{b_q}{b_t} \times 100\right) & \text{if } b_t > 0 \\[6pt] 0 & \text{if } b_t = 0 \end{cases}
 $$
 
 where $b_q$ = bullets with numbers/percentages/dollar amounts and $b_t$ = total bullets.

@@ -10,11 +10,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **groq no longer stores scoring requests.** since 2025-10-15 groq keeps inference inputs and outputs for up to 30 days unless zero data retention is on, and the 0.6.0 privacy notice wrongly said it retained nothing by default. inference zdr is now enabled on the hosted app's groq account (batch and fine-tuning untouched), groq still answers the scoring leg, and the notice says what is actually true.
+- **geist is served by the app instead of google fonts.** the stylesheet link blocked rendering, so a visitor or self-host that can't reach google saw a blank page. no app page contacts a font host any more (the docs still load geist from jsdelivr), both hosts are out of the csp, and offline visits keep the typeface. the files are the ones google serves to chrome on windows.
+- **the first visit downloads about 1,280 KiB instead of 1,600 KiB**, now with the fonts included. the service worker no longer precaches the error page image (it never appears offline), and jspdf's html and svg renderers, which the report never uses, are out of the bundle. the root stylesheet is half its size after dropping the open-props values and keyframes nothing read.
+- **vercel's cdn may keep page html for a day.** pages are identical for every visitor outside ldap mode, but each view ran a function and cold starts took 0.6 to 0.7s. browsers still revalidate every time.
+- **links to the scanner and history no longer call a server function.** the ldap guard moved from `+page.server.ts` to `+page.ts`, so outside ldap mode a hover or click needs no `__data.json`. in ldap mode it still asks the server whether the session is valid.
+- **code loads where it is used.** the resume parser only loads on the scanner, the pdf report builder only on export, and the signed-in state no longer waits for the firestore sdk (about 0.8s sooner on slow connections).
+- **hero animations stop once they are scrolled away**, which took about 5% of the main thread for as long as the page was open.
+- **rule-based keyword matching is more than twice as fast**, with identical scores.
+- **the about page names groq as the fallback provider** and lists only libraries the app uses.
+- **the test suite checks behaviour instead of source text.** several tests grepped the file they named and passed with the header or guard removed. it now also pins real scores, the analyze route, pdf parsing and the public user counter, and runs in less than half the time.
+
+### Removed
+
+- **13 ui components, an llm fallback path and a settings store** that nothing imported.
+
+### Security
+
+- **one long unbroken line could block scoring for everyone on an instance.** the email pattern in the redaction step was quadratic, so a single 50,000 character request held the event loop for several seconds. redaction now takes milliseconds on any input.
+- **more names are redacted before text reaches an ai provider.** names with accents, credentials, pronouns or details on the same line (`José García`, `Jane Doe, PhD`, `JANE DOE | ENGINEER`) went through as written, and so did `www.` links and part of any email or profile address with an accent in it. a name followed by a title, city or employer can still go through when no address in the resume contains part of it. the privacy notice now also lists what can still get past it.
+- **ldap sign-in counted attempts too late.** parallel guesses could get past the five-attempt lockout. an attempt now holds one of the five tries until the directory answers, and an unreachable directory no longer locks anyone out.
+- **signing out in ldap mode left the user behind.** cached pages kept their name and email offline, and on plain http the session cookie was never deleted.
+- **one account's scans could show up for the next.** a late history response, or an account change in another tab, left the previous user's results on screen. everything is now tied to the account it was loaded for.
+- **the static docs pages send the app's main security headers** (framing, sniffing, referrer, permissions). they had only hsts.
 
 ### Fixed
 
+- **every pdf upload failed on browsers without the newest javascript built-ins.** pdf.js 6 calls functions such as `Uint8Array.toHex` without a fallback, so chrome 131, for example, ended in `failed to parse PDF: a.toHex is not a function`. the parser now uses pdf.js' legacy build. extracted text and scores are the same.
+- **every parsed pdf left a web worker running until the tab closed.**
+- **picking an edited resume with the same file name did nothing** in chrome and safari, so a rescan scored the old version.
+- **replacing a file while it was still parsing scored the old resume under the new name**, and editing the job description during a scan changed what was scored and saved.
+- **results, share badges and pdf reports describe the scan they came from.** mode and date followed the text box and today's date, which was wrong for past scans.
+- **saved job descriptions came back empty after a reload**, and saving a new one deleted the others. they are now kept per account (ones a signed-in user saved before this release are not carried over), and saving also works on a self-host over plain http.
+- **viewing a past scan cleared the job description** on the scanner.
+- **very long resumes and job descriptions never got ai scores.** they are now trimmed to the api limits first.
+- **uploading in a tab left open across a deploy showed a raw import error.** it now asks for a refresh.
+- **an ai reply without results was cached for a day.** it now falls through to the next provider.
+- **a repeated platform name in an ai reply broke the results page.**
+- **the landing page threw away its server-rendered html on every load** and rebuilt it, because number-flow renders different markup on the server.
+- **the page jumped 35px every time "greenhouse" cycled through the hero**, a layout shift of 0.2.
+- **docs search stuck on "no results" while it was still loading**, showed stale results, and lost the keyboard to the page behind it.
+- **keyboard and screen reader gaps** in the share dialog, copy buttons, user menu, mobile menu, uploader, login form, error page and the animated tagline. the hero text effects now respect reduced motion.
+- **a failed download of the sign-in code disabled sign-in silently.** it now shows an error, and the avatar shows the right initials straight after an email sign-up.
+- **web vitals and client error sampling** could not report a normal page load. both now sample 5% of page loads, as documented.
+- **self-hosts without a reverse proxy shared one rate limit** between all visitors, and ldap installs with firebase configured lost their scan history.
+- **the docs matched neither the engine nor the api in places.** weight tables, quirks, thresholds, error bodies and the docker recipe are corrected, equations fit a phone, and pages show their real last updated date.
 - **the service worker reinstalled itself on every page load.** sveltekit registers `src/service-worker.ts` on its own, and the root layout registered it a second time with `type: 'module'`. two registrations of one script with different types replace each other, so each page load installed the worker twice and re-downloaded its entire precache. over 30 days that was 5,002 precache runs for 4,221 page loads from about 1,400 visitors. the layout no longer registers it.
-- **the service worker precached the whole docs site for every visitor.** `files` is everything in `static/`, and the docs build is copied into `static/docs`, so 89 of the 149 precached files were docs output: html copies no page requests at those urls, search fragments, the starlight ui. it now precaches the hashed app chunks, the three static files the app shell renders, and the pagefind runtime the navbar search opens with. hashed docs assets are cached on first use. together with the reinstall loop this was 82% of the hosted app's edge requests (about 493k of 604k in 30 days). a first visit went from 254 requests to 64 and every later page load from 201 to 2, with the same offline behaviour.
+- **the service worker precached the whole docs site for every visitor.** `files` is everything in `static/`, and the docs build is copied into `static/docs`, so 89 of the 149 precached files were docs output: html copies no page requests at those urls, search fragments, the starlight ui. it now precaches the hashed app chunks, the static files the app shell renders, and the pagefind runtime the navbar search opens with. hashed docs assets are cached on first use. together with the reinstall loop this was 82% of the hosted app's edge requests (about 493k of 604k in 30 days). a first visit went from 254 requests to 64 and every later page load from 201 to 2, with the same offline behaviour.
 - **signing in with google tripped the report-only csp.** firebase auth loads google's `gapi` from `apis.google.com`, which `script-src` did not allow, so each sign-in posted two violations to `/api/csp-report` (97% of the reports logged in a week). that origin is now allowed when firebase is the auth mode, and still absent from the policy when it is not.
 
 ## [0.6.0] - 2026-10-28

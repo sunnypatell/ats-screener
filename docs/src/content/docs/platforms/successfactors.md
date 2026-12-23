@@ -30,13 +30,16 @@ SuccessFactors relies on Textkernel, the gold standard in resume parsing:
 
 SuccessFactors emphasizes structured data and taxonomy-matched skills:
 
-| Dimension            | Weight | Why                          |
-| -------------------- | ------ | ---------------------------- |
-| Formatting           | 15%    | Textkernel needs clean input |
-| Keyword Match        | 30%    | Taxonomy normalization helps |
-| Section Completeness | 20%    | Structured data extraction   |
-| Experience Relevance | 25%    | Joule AI evaluates this      |
-| Education            | 10%    | Standard extraction          |
+| Dimension            | Weight | Why                                      |
+| -------------------- | ------ | ---------------------------------------- |
+| Formatting           | 25%    | Textkernel needs clean input             |
+| Keyword Match        | 25%    | Taxonomy normalization helps             |
+| Section Completeness | 20%    | Structured data extraction               |
+| Experience Relevance | 15%    | Joule AI evaluates this                  |
+| Education            | 10%    | Standard extraction                      |
+| Quantification       | 5%     | Share of bullets with measurable results |
+
+These are the weights of the rule-based fallback engine. AI scoring weighs the same areas without fixed percentages. See [Scoring Methodology](/docs/scoring/methodology/).
 
 ## Tips for SuccessFactors
 

@@ -30,13 +30,16 @@ Greenhouse recently transitioned to an LLM-based parser:
 
 Since Greenhouse doesn't auto-score, our simulation reflects how well your resume presents to human reviewers using the platform:
 
-| Dimension            | Weight | Why                         |
-| -------------------- | ------ | --------------------------- |
-| Formatting           | 10%    | LLM parser handles anything |
-| Keyword Match        | 20%    | Semantic, very forgiving    |
-| Section Completeness | 15%    | Helps reviewers navigate    |
-| Experience Relevance | 35%    | Humans focus on this        |
-| Education            | 20%    | Reviewed manually           |
+| Dimension            | Weight | Why                                      |
+| -------------------- | ------ | ---------------------------------------- |
+| Formatting           | 10%    | LLM parser handles anything              |
+| Keyword Match        | 25%    | Semantic, very forgiving                 |
+| Section Completeness | 10%    | Helps reviewers navigate                 |
+| Experience Relevance | 25%    | Reviewers read this first                |
+| Education            | 10%    | Reviewed manually                        |
+| Quantification       | 20%    | Share of bullets with measurable results |
+
+These are the weights of the rule-based fallback engine. AI scoring weighs the same areas without fixed percentages. See [Scoring Methodology](/docs/scoring/methodology/).
 
 ## Tips for Greenhouse
 

@@ -1,6 +1,13 @@
 ---
 title: Scoring Methodology
 description: The math behind how ATS Screener simulates 6 real ATS platforms, from weighted scoring to platform-specific quirk adjustments.
+head:
+  # keep in step with katex in docs/pnpm-lock.yaml
+  - tag: link
+    attrs:
+      rel: stylesheet
+      href: https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.css
+      crossorigin: anonymous
 ---
 
 :::caution[Before You Read]
@@ -31,7 +38,7 @@ where:
 
 - $d_i \in [0, 100]$ is the score for dimension $i$
 - $w_i^{(p)}$ is the weight assigned to dimension $i$ by platform $p$
-- $Q_p$ is the total quirk adjustment for platform $p$ (always $\leq 0$)
+- $Q_p$ is the total quirk adjustment for platform $p$ (negative for penalties, positive for bonuses)
 - $\text{clamp}(a, b, x) = \max(a, \min(b, x))$
 
 The six dimensions $d_1$ through $d_6$ are:
@@ -41,7 +48,7 @@ The six dimensions $d_1$ through $d_6$ are:
 | $d_1$ | Formatting           | Parser compatibility, layout cleanliness   |
 | $d_2$ | Keyword Match        | Term overlap with JD or industry standards |
 | $d_3$ | Section Completeness | Presence of required resume sections       |
-| $d_4$ | Experience Relevance | Bullet quality, action verbs, recency      |
+| $d_4$ | Experience Relevance | Bullet quality, action verbs, bullet count |
 | $d_5$ | Education Match      | Degree presence, field, date formatting    |
 | $d_6$ | Quantification       | Ratio of quantified achievement bullets    |
 
@@ -105,6 +112,8 @@ $$
 
 Same resume, different scores. The spread between the highest (SuccessFactors at 79.0) and lowest (Lever at 73.7) is 5.3 points, and it comes entirely from how each platform prioritizes different qualities. This is realistic since most ATS platforms care about broadly similar things but weight them differently.
 
+The engine rounds $K$, $d_6$ and the final score to whole numbers, so 73.70 shows as 74.
+
 ## Format Scoring (Deduction Model)
 
 Format scoring uses a **deduction model**: you start at 100 and lose points for each formatting issue. The penalty for each issue is scaled by the platform's parsing strictness $\sigma$.
@@ -133,26 +142,26 @@ where $p_k$ is the base penalty for formatting issue $k$ and $\sigma \in [0, 1]$
 
 The key insight is that the same formatting issue hurts you differently depending on the platform. A multi-column layout on Workday ($\sigma = 0.90$) costs you $15 \times 0.90 = 13.5$ points, but on Lever ($\sigma = 0.35$) it only costs $15 \times 0.35 = 5.25$ points.
 
-**Worst case** (every issue present at once):
+**Worst case** (every issue that can occur together; the two word count penalties exclude each other, so only the larger one counts):
 
 $$
 \begin{aligned}
 \text{Total base penalty} &= 15 + 12 + 8 + 5 + 10 \\
-  &\quad + 3 + 8 + 3 + 2 \\
-  &= 66
+  &\quad + 8 + 3 + 2 \\
+  &= 63
 \end{aligned}
 $$
 
 | Platform       | $\sigma$ | Total Deduction | Format Score |
 | -------------- | :------: | :-------------: | :----------: |
-| Workday        |   0.90   |      59.4       |     40.6     |
-| Taleo          |   0.85   |      56.1       |     43.9     |
-| SuccessFactors |   0.85   |      56.1       |     43.9     |
-| iCIMS          |   0.60   |      39.6       |     60.4     |
-| Greenhouse     |   0.40   |      26.4       |     73.6     |
-| Lever          |   0.35   |      23.1       |     76.9     |
+| Workday        |   0.90   |      56.7       |     43.3     |
+| Taleo          |   0.85   |      53.55      |    46.45     |
+| SuccessFactors |   0.85   |      53.55      |    46.45     |
+| iCIMS          |   0.60   |      37.8       |     62.2     |
+| Greenhouse     |   0.40   |      25.2       |     74.8     |
+| Lever          |   0.35   |      22.05      |    77.95     |
 
-Even the absolute worst-case resume doesn't hit 0 on any platform, because $\sigma \leq 0.90$ and the max penalty sum is 66, so the floor is $100 - (66 \times 0.90) = 40.6$. The format score can only reach 0 if $\sigma \geq 100/66 \approx 1.52$, which is impossible since $\sigma \in [0, 1]$.
+Even the absolute worst-case resume doesn't hit 0 on any platform, because $\sigma \leq 0.90$ and the max penalty sum is 63, so the floor is $100 - (63 \times 0.90) = 43.3$. The format score can only reach 0 if $\sigma \geq 100/63 \approx 1.59$, which is impossible since $\sigma \in [0, 1]$.
 
 ## Keyword Matching
 
@@ -171,7 +180,7 @@ where:
 - $J$ = set of distinct keywords extracted from the job description
 - If $|J| = 0$ (no JD provided), $K = 100$ by convention
 
-The **0.8 coefficient** on synonym matches is intentional. A synonym match is close but not as strong as an exact match. If the JD says "Project Manager" and your resume says "PM", that's a synonym match, worth 80% of a direct hit.
+The **0.8 coefficient** on synonym matches is intentional. A synonym match is close but not as strong as an exact match. If the JD says "Kubernetes" and your resume says "K8s", that's a synonym match, worth 80% of a direct hit.
 
 ### Matching Strategies
 
@@ -207,33 +216,43 @@ The maximum possible score using only synonym matches is 80 (when $|M| = 0$ and 
 The sixth dimension, quantification, is derived from the experience analysis:
 
 $$
-d_6 = \begin{cases} \left\lfloor\dfrac{b_q}{b_t} \times 100\right\rfloor & \text{if } b_t > 0 \\[6pt] 0 & \text{if } b_t = 0 \end{cases}
+d_6 = \begin{cases} \text{round}\!\left(\dfrac{b_q}{b_t} \times 100\right) & \text{if } b_t > 0 \\[6pt] 0 & \text{if } b_t = 0 \end{cases}
 $$
 
 where $b_q$ is the number of experience bullets containing quantified achievements (numbers, percentages, dollar amounts) and $b_t$ is the total number of experience bullets.
 
-A resume with 3 out of 10 bullets containing numbers scores $\lfloor 30 \rfloor = 30$. A resume with 8 out of 10 scores $\lfloor 80 \rfloor = 80$.
+A resume with 3 out of 10 bullets containing numbers scores 30. A resume with 2 out of 3 scores 67.
 
 This dimension matters a lot more on modern platforms. Greenhouse and Lever weight it at 0.20 (one-fifth of your total score), while legacy systems like Workday and Taleo only weight it at 0.05. The reasoning: modern platforms with structured scorecards surface quantified achievements to reviewers, so they carry more signal.
 
 ## Quirk Adjustments
 
-Every platform has quirks: specific behaviors that don't fit neatly into the six dimensions. These are modeled as conditional penalty checks that fire after the weighted sum.
+Every platform has quirks: specific behaviors that don't fit neatly into the six dimensions. These are modeled as conditional checks that add or remove points after the weighted sum.
 
 $$
-Q_p = -\sum_{j} q_j^{(p)} \cdot \mathbb{1}\!\left[\text{condition}_j\right]
+Q_p = \sum_{j} q_j^{(p)} \cdot \mathbb{1}\!\left[\text{condition}_j\right]
 $$
 
-where $q_j^{(p)}$ is the penalty value for quirk $j$ on platform $p$, and $\mathbb{1}[\cdot]$ is the indicator function (1 if the condition is true, 0 otherwise). The negative sign means quirks always reduce the score.
+where $q_j^{(p)}$ is the signed value of quirk $j$ on platform $p$ (negative for a penalty, positive for a bonus), and $\mathbb{1}[\cdot]$ is the indicator function (1 if the condition is true, 0 otherwise).
 
 ### Currently Modeled Quirks
 
-| Platform | Quirk                     | Condition                        | Penalty |
-| -------- | ------------------------- | -------------------------------- | :-----: |
-| Workday  | Non-standard headers      | > 2 unrecognized section headers |    5    |
-| Workday  | Page limit                | > 2 pages                        |    8    |
-| Taleo    | Low keyword density       | < 5 skills detected (with JD)    |   10    |
-| Taleo    | Missing standard sections | > 1 required section missing     |    8    |
+| Platform       | Quirk                     | Condition                                                                                  | Adjustment |
+| -------------- | ------------------------- | ------------------------------------------------------------------------------------------ | :--------: |
+| Workday        | Non-standard headers      | > 2 unrecognized section headers                                                           |     -5     |
+| Workday        | Page limit                | > 2 pages                                                                                  |     -8     |
+| Taleo          | Low keyword density       | < 5 skills detected (with JD)                                                              |    -10     |
+| Taleo          | Missing standard sections | > 1 required section missing                                                               |     -8     |
+| iCIMS          | Detailed skills list      | 10 or more skills detected                                                                 |     +5     |
+| Greenhouse     | Measurable impact         | 40% or more of bullets contain a percentage, a dollar amount or a multiplier (3x, 3 times) |     +8     |
+| Greenhouse     | Project work              | Projects section present                                                                   |     +3     |
+| Lever          | Descriptive bullets       | Average bullet length of 60 to 150 characters                                              |     +5     |
+| Lever          | Summary                   | Summary section present                                                                    |     +3     |
+| SuccessFactors | No dates                  | No year found in the resume                                                                |    -10     |
+| SuccessFactors | No experience entries     | No experience bullets found (checked only when a year is present)                          |     -8     |
+| SuccessFactors | Missing standard sections | Each missing required section                                                              |     -5     |
+
+The Greenhouse check is narrower than $d_6$, which also counts people, projects, time spans and other numbers.
 
 ### Full Score Assembly
 
@@ -246,7 +265,7 @@ S_{\text{weighted}} = \sum_{i=1}^{6} w_i \cdot d_i = 78.00
 $$
 
 $$
-Q = -(5) \cdot \mathbb{1}[\text{true}] = -5
+Q = (-5) \cdot \mathbb{1}[\text{true}] = -5
 $$
 
 $$
@@ -255,7 +274,7 @@ $$
 
 ## Passing Thresholds
 
-Each platform has a threshold that determines whether your resume "passes" the initial filter. These are set based on research into typical auto-reject cutoffs:
+Each platform has a threshold that determines whether your resume "passes" the initial filter. These are set based on research into typical auto-reject cutoffs. They apply to the rule-based engine described on this page. AI scoring uses 75 for Taleo and 50 for Greenhouse, see [Pass/Fail Thresholds](/docs/scoring/thresholds/).
 
 | Platform       | Passing Score | Reasoning                                              |
 | -------------- | :-----------: | ------------------------------------------------------ |

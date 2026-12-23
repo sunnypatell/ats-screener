@@ -108,6 +108,10 @@ After a successful sign-in, ATS Screener sets a signed, `httpOnly` session cooki
 
 :::caution
 Behind a TLS-terminating reverse proxy (nginx, Caddy, Traefik in front of the node adapter, the common AD topology), the app receives plain HTTP internally, so the session cookie's `Secure` flag depends on the proxy forwarding the original scheme. The login action honours `X-Forwarded-Proto`, but you should also tell your SvelteKit adapter to trust the proxy (for `@sveltejs/adapter-node`, set `PROTOCOL_HEADER=x-forwarded-proto` and `HOST_HEADER=x-forwarded-host`) so `Secure` is set correctly and the cookie is never sent over plain HTTP.
+
+Also set `ADDRESS_HEADER=x-forwarded-for` (and `XFF_DEPTH` when there is more than one proxy). Without it every sign-in appears to come from the proxy, so five failed attempts by anyone, with no successful sign-in in between, lock out everyone for 15 minutes. Only set it when the app is reachable solely through the proxy, because clients can forge the header otherwise. A sign-in that arrives without the header then fails.
+
+Without a proxy, when people open the app over plain HTTP, set `ORIGIN` to the exact address they use, for example `ORIGIN=http://ats.corp.example.com:3000`. SvelteKit rejects the sign-in form otherwise.
 :::
 
 ## Scan history

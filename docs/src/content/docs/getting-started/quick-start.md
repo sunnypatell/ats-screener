@@ -7,7 +7,7 @@ Getting your resume scored takes three steps. Create a free account, then start 
 
 ## 1. Upload Your Resume
 
-Go to the [Scanner](/scanner) page and sign in with Google or email/password. Drag and drop a **PDF** or **DOCX** file, or click to browse. Your file is parsed entirely in the browser using a Web Worker.
+Go to the [Scanner](/scanner) page and sign in with Google or email/password. Drag and drop a **PDF** or **DOCX** file, or click to browse. Your file is parsed entirely in the browser.
 
 :::tip
 For best results, use a single-column PDF with standard section headings (Experience, Education, Skills). Avoid tables, multi-column layouts, and heavy graphics.

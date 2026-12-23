@@ -6,7 +6,7 @@ Thanks for wanting to contribute to ATS Screener. Here's everything you need to 
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org) v20+
+- [Node.js](https://nodejs.org) 22.13+ or 24 (`nvm use` picks the version in `.nvmrc`)
 - [pnpm](https://pnpm.io) v10+
 
 ### Getting Started
@@ -47,7 +47,7 @@ src/lib/engine/          # Core logic (no UI dependencies)
 ├── scorer/              # Scoring engine + 6 ATS profiles
 │   └── profiles/        # Workday, Taleo, iCIMS, Greenhouse, Lever, SAP
 ├── nlp/                 # Tokenizer, TF-IDF, synonyms, skills taxonomy
-├── llm/                 # LLM client, prompts, fallback
+├── llm/                 # LLM client, prompts
 └── job-parser/          # Job description requirement extraction
 ```
 

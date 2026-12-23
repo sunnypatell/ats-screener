@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" />
-  <img src="https://img.shields.io/badge/SvelteKit-5-FF3E00?style=for-the-badge&logo=svelte&logoColor=white" alt="SvelteKit 5" />
+  <img src="https://img.shields.io/badge/SvelteKit_2-Svelte_5-FF3E00?style=for-the-badge&logo=svelte&logoColor=white" alt="SvelteKit 2, Svelte 5" />
   <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Firebase-Auth-FFCA28?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase" />
   <img src="https://img.shields.io/badge/Cost-$0-22c55e?style=for-the-badge" alt="Free" />
@@ -42,21 +42,21 @@ So I built ATS Screener to give students and job seekers what those paid tools w
 > Built by [Sunny Patel](https://sunnypatel.net), a student who got tired of paying for meaningless ATS scores.
 
 > [!CAUTION]
-> This is a independent research project and is **not intended to defame, misrepresent, or make claims about any ATS platform or vendor**. All scoring simulations are approximations based on publicly available documentation, community reports, and general industry knowledge. They do not reflect the actual proprietary algorithms of any platform. ATS Screener is not affiliated with or endorsed by Workday, Oracle (Taleo), iCIMS, Greenhouse, Lever, SAP (SuccessFactors), or any other ATS vendor. The goal is to help students and job seekers get a general sense of how their resume might perform across different types of resume screening approaches used by leading HCM providers.
+> This is an independent research project and is **not intended to defame, misrepresent, or make claims about any ATS platform or vendor**. All scoring simulations are approximations based on publicly available documentation, community reports, and general industry knowledge. They do not reflect the actual proprietary algorithms of any platform. ATS Screener is not affiliated with or endorsed by Workday, Oracle (Taleo), iCIMS, Greenhouse, Lever, SAP (SuccessFactors), or any other ATS vendor. The goal is to help students and job seekers get a general sense of how their resume might perform across different types of resume screening approaches used by leading HCM providers.
 
 ## How It Works
 
 ```
 Resume (PDF/DOCX)  -->  Client-Side Parser  -->  Extracted Text  -->  Gemini Flash Lite  -->  6 Platform Scores
-                        (Web Worker)              (sections,          (server)        (formatting, keywords,
+                        (in browser)              (sections,          (server)        (formatting, keywords,
                         file never uploaded       skills, dates)                       experience, education)
 
 Job Description (optional)  -->  Targeted Keyword Matching Against Each Platform's Strategy
 ```
 
-1. **Upload your resume** (PDF or DOCX). Parsed entirely client-side in a Web Worker. The file itself is never uploaded.
+1. **Upload your resume** (PDF or DOCX). Parsed entirely client-side (PDFs in a Web Worker). The file itself is never uploaded.
 2. **Optionally paste a job description** for targeted scoring with keyword matching.
-3. **Get scored by 6 systems**, each with different weights for formatting, keywords, sections, experience, and education.
+3. **Get scored by 6 systems**, each with different weights for formatting, keywords, sections, experience, education, and quantified results.
 4. **See what to fix** with platform-specific suggestions ranked by impact, telling you exactly what to change and why.
 
 ## Platform Profiles
@@ -76,7 +76,7 @@ Each profile is based on research into the platform's documented parsing and mat
 
 | Layer            | Choice                                                                        | Why                                                                                                                      |
 | ---------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Framework**    | SvelteKit 5 (Svelte 5 runes)                                                  | Compiled to vanilla JS, ~15KB runtime. No VDOM overhead.                                                                 |
+| **Framework**    | SvelteKit 2, Svelte 5 (runes)                                                 | Compiled to vanilla JS, ~15KB runtime. No VDOM overhead.                                                                 |
 | **Styling**      | Scoped CSS + CSS custom properties                                            | Dark glassmorphic design. No Tailwind. Component-scoped.                                                                 |
 | **PDF Parsing**  | pdfjs-dist (Web Worker)                                                       | Mozilla-maintained, fully client-side.                                                                                   |
 | **DOCX Parsing** | mammoth                                                                       | Client-side Word to text extraction.                                                                                     |
@@ -144,7 +144,7 @@ src/
 │   │   ├── parser/               # PDF/DOCX parsing, section detection
 │   │   ├── scorer/               # 6 ATS profiles + scoring engine
 │   │   ├── nlp/                  # Tokenizer, TF-IDF, skills taxonomy
-│   │   └── llm/                  # Gemini client, prompts, fallback
+│   │   └── llm/                  # Gemini client, prompts
 │   ├── stores/                   # Svelte 5 rune stores (auth, resume, scores)
 │   └── styles/                   # CSS tokens, global styles
 ├── docs/                         # Astro Starlight documentation site
@@ -153,13 +153,14 @@ src/
 
 ## Scoring Engine
 
-Each ATS profile applies different weights to 5 scoring dimensions:
+Each ATS profile applies different weights to 6 scoring dimensions:
 
 - **Formatting** - parseability, structure, ATS-friendliness
 - **Keyword Match** - exact/fuzzy/semantic matching (varies by platform)
 - **Sections** - presence of required sections (contact, experience, education, skills)
-- **Experience** - quantified achievements, action verbs, recency
+- **Experience** - quantified achievements, action verbs, bullet count
 - **Education** - degree, field relevance, institution
+- **Quantification** - share of bullets with measurable results
 
 Two modes: **General** (resume only) for ATS readiness, or **Targeted** (resume + job description) for role-specific keyword matching.
 
@@ -169,7 +170,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and contribution gu
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) for vulnerability reporting. Resume files are parsed client-side and never uploaded. Extracted text is sent to free-tier LLMs (Gemini, then Groq) for analysis, with names, emails, phone numbers and links replaced by placeholders on the server first.
+See [SECURITY.md](SECURITY.md) for vulnerability reporting. Resume files are parsed client-side and never uploaded. Extracted text is sent to free-tier LLMs (Gemini, then Groq, then a second Gemini model) for analysis. Emails, phone numbers, links that start with `http` or `www`, and the name recognised at the top of the resume are replaced by placeholders on the server first. Street addresses, phone numbers from outside North America without a leading `+`, the names of references, bare domains such as `janedoe.dev` and unusual layouts can still get through. The [privacy notice](https://ats-screener.vercel.app/docs/legal/privacy/) has the full picture.
 
 ## License
 

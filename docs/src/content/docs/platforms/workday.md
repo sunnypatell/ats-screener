@@ -32,11 +32,14 @@ Workday's scoring emphasizes keyword matching and formatting compliance:
 
 | Dimension            | Weight | Why                                              |
 | -------------------- | ------ | ------------------------------------------------ |
-| Formatting           | 20%    | Strict parser means formatting issues are costly |
+| Formatting           | 25%    | Strict parser means formatting issues are costly |
 | Keyword Match        | 30%    | Primary ranking factor                           |
 | Section Completeness | 15%    | Expects standard sections                        |
-| Experience Relevance | 25%    | Quantified achievements valued                   |
+| Experience Relevance | 15%    | Quantified achievements valued                   |
 | Education            | 10%    | Degree verification                              |
+| Quantification       | 5%     | Share of bullets with measurable results         |
+
+These are the weights of the rule-based fallback engine. AI scoring weighs the same areas without fixed percentages. See [Scoring Methodology](/docs/scoring/methodology/).
 
 ## Tips for Workday
 

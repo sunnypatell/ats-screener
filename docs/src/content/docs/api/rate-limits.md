@@ -16,19 +16,20 @@ ATS Screener implements rate limiting to protect the free-tier LLM APIs and prev
 
 Rate limiting is enforced at the SvelteKit server endpoint level:
 
-1. Each request is tracked by client IP address (via `x-forwarded-for`)
+1. Each request is tracked by client IP address (from `x-forwarded-for`, or the socket address when no proxy sets that header)
 2. If the per-minute limit is exceeded, subsequent requests receive `429 Too Many Requests`
 3. If the daily limit is exceeded, requests are blocked until the window resets
 
 ## Security Headers
 
-All API responses include:
+All API responses except the 403 include:
 
 ```http
 X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
-Cache-Control: no-store
 ```
+
+Successful `/api/analyze` responses also send `Cache-Control: no-store`.
 
 ## Handling Rate Limits
 
@@ -47,12 +48,12 @@ Content-Type: application/json
 }
 ```
 
-The error string ends with either `too many requests this minute` (per-minute window) or `daily limit reached` (per-day window). The `retryAfter` field (seconds) and the `Retry-After` header always match; clients can use either.
+The error string contains either `too many requests this minute` (per-minute window) or `daily limit reached` (per-day window). The `retryAfter` field (seconds) and the `Retry-After` header always match; clients can use either.
 
 **Best practices:**
 
 - Honor the `Retry-After` header (it is the exact reset window for the limit you tripped)
-- Cache results locally to avoid redundant requests (the server also caches identical inputs in-memory; see the `_cached` flag in [endpoints](./endpoints))
+- Cache results locally to avoid redundant requests (the server also caches identical inputs in-memory; see the `_cached` flag in [endpoints](/docs/api/endpoints/))
 - Implement exponential backoff for transient 5xx errors (rate-limit 429s should use Retry-After directly)
 - For high-volume use, self-host with your own API keys
 

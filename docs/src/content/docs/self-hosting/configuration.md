@@ -70,6 +70,8 @@ OLLAMA_MODEL=llama3.2
 
 The Ollama path uses Ollama's `format: 'json'` so the model returns strict JSON without prompt-engineering tricks. First scan is slow on commodity hardware (60-120s for `llama3.2:3b` on a typical laptop); subsequent scans of the same resume hit the in-memory result cache and return in <100ms. Bigger models produce noticeably better suggestions but take longer.
 
+The browser waits 65 seconds. If the first scan takes longer, it shows rule-based scores while the server keeps working. Scan the same resume again once the model has finished and the AI result comes from the cache.
+
 The `/api/analyze` response includes `_provider: "ollama-{model}"` so you can confirm requests are landing locally and not falling back to a cloud key you forgot to remove.
 
 ### Behind a reverse proxy or auth gate
@@ -136,6 +138,17 @@ const MAX_RPD = 200;
 ```
 
 Adjust these values based on your expected traffic and API key limits.
+
+## Operations
+
+All optional, the defaults are fine for most instances:
+
+| Variable                      | Default | Description                                                                                                  |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `ADMIN_TOKEN`                 | unset   | Token for `/api/admin/rate-limit-stats`, at least 16 characters. The endpoint returns `503` until it is set. |
+| `PUBLIC_SCAN_LOG_SAMPLE_RATE` | `1.0`   | Share of scans written to the `scan_logs` collection. Only used with Firebase.                               |
+| `PUBLIC_ERROR_SAMPLE_RATE`    | `0.05`  | Share of page loads that report browser errors to `/api/log-error`.                                          |
+| `PUBLIC_VITALS_SAMPLE_RATE`   | `0.05`  | Share of page loads that report LCP and CLS to `/api/vitals`.                                                |
 
 ## Timeouts
 

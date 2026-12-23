@@ -23,7 +23,7 @@ In the Vercel dashboard:
 
 1. Go to your project > **Settings** > **Environment Variables**
 2. Add your API keys:
-   - `GEMINI_API_KEY` (required)
+   - `GEMINI_API_KEY` (recommended, or `GROQ_API_KEY`)
    - `GROQ_API_KEY` (recommended fallback)
 3. Add your Firebase config (all `PUBLIC_FIREBASE_*` variables from `.env.example`)
 
@@ -34,8 +34,8 @@ Environment variables set in the Vercel dashboard are encrypted at rest and neve
 ## Netlify
 
 ```bash
-# install the adapter
-pnpm add -D @sveltejs/adapter-netlify
+# install the adapter (newer majors need SvelteKit 3)
+pnpm add -D @sveltejs/adapter-netlify@6
 
 # update svelte.config.js to use adapter-netlify
 
@@ -44,9 +44,20 @@ pnpm add -D @sveltejs/adapter-netlify
 
 ## Docker
 
+The image runs a plain Node server, so swap the adapter first:
+
+```bash
+# version 6 needs SvelteKit 3
+pnpm add -D @sveltejs/adapter-node@5
+
+# update svelte.config.js to import @sveltejs/adapter-node
+```
+
+Then build with this `Dockerfile`. The `.dockerignore` in the repo keeps `node_modules`, `.git` and your `.env` files out of the image.
+
 ```dockerfile
 FROM node:24-slim AS base
-RUN npm i -g pnpm
+RUN npm i -g pnpm@10
 
 WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
@@ -54,10 +65,12 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 RUN pnpm build
+RUN pnpm prune --prod --ignore-scripts
 
 FROM node:24-slim
 WORKDIR /app
 COPY --from=base /app/build ./build
+COPY --from=base /app/node_modules ./node_modules
 COPY --from=base /app/package.json .
 
 EXPOSE 3000
@@ -65,7 +78,9 @@ CMD ["node", "build"]
 ```
 
 :::note
-For Docker deployments, use `@sveltejs/adapter-node` and set environment variables via your container orchestrator (Docker Compose, Kubernetes, etc.).
+Set environment variables via your container orchestrator (Docker Compose, Kubernetes, etc.). None are needed at build time.
+
+When people open the app over plain HTTP, without a TLS proxy, also set `ORIGIN` to the exact address they use, for example `ORIGIN=http://ats.corp.example.com:3000`. Without it the Active Directory sign-in form is rejected.
 :::
 
 ## Custom Domain
