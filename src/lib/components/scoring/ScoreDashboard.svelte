@@ -14,6 +14,9 @@
 	import { logger } from '$lib/log';
 	import type { Suggestion, StructuredSuggestion } from '$engine/scorer/types';
 
+	// off when the resume in memory isn't the one these results came from
+	let { showResumeStats = true }: { showResumeStats?: boolean } = $props();
+
 	// derived stats for the summary card header
 	const avgScore = $derived(scoresStore.averageScore);
 	const passCount = $derived(scoresStore.passingCount);
@@ -596,7 +599,7 @@
 		<!-- priority focus areas + resume overview -->
 		<div class="analysis-grid">
 			<WeakestAreas results={scoresStore.results} />
-			<ResumeStats />
+			{#if showResumeStats}<ResumeStats />{/if}
 		</div>
 
 		<!-- keyword analysis (full-width) -->

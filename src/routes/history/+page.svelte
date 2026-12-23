@@ -5,6 +5,7 @@
 	import ScoreDashboard from '$components/scoring/ScoreDashboard.svelte';
 	import ScoreTimeline from '$components/scoring/ScoreTimeline.svelte';
 	import SeoHead from '$components/seo/SeoHead.svelte';
+	import { resumeStore } from '$stores/resume.svelte';
 	import { computeJourneyStats } from '$engine/scorer/journey';
 
 	let selectedEntry = $state<ScanHistoryEntry | null>(null);
@@ -113,7 +114,9 @@
 				</div>
 			</div>
 
-			<ScoreDashboard />
+			<ScoreDashboard
+				showResumeStats={!!resumeStore.file && resumeStore.file.name === selectedEntry.fileName}
+			/>
 		</div>
 	{:else}
 		<!-- history list -->
