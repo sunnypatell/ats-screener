@@ -1,27 +1,30 @@
 // client-side error reporter. hooks window.onerror and unhandledrejection,
-// samples at a low rate (default 5%), posts to /api/log-error.
+// samples page loads at a low rate (default 5%), posts to /api/log-error.
 //
 // deliberately minimal:
 //   - no third-party tooling
 //   - no PII collected (ip is observed by the server only as the request ip,
 //     not the body; we never read or send user state)
-//   - no stack frames are remapped (we ship sourcemaps to vercel; stacks
+//   - no stack frames are remapped (client sourcemaps are not built; stacks
 //     are useful enough as-is for triage)
 //   - no batching or retry: if the request fails, the report is dropped.
 //     this is observability, not auditing.
 //
-// rate limits applied at the server (60/min hard cap per instance) plus
-// the 5% sample here mean even a runaway error loop is bounded.
+// a sampled page load sends each distinct error once, 10 at most, so a
+// runaway loop is bounded here and not only by the server's 60/min log cap.
 
 import { browser } from '$app/environment';
 import { env as publicEnv } from '$env/dynamic/public';
-import { parseSampleRate, shouldSample } from './sampling';
+import { parseSampleRate } from './sampling';
 
 const ENDPOINT = '/api/log-error';
 
 // default 0.05 (5%). dial up to 1.0 in dev to verify the path; dial down
 // to 0.01 if even the sampled trickle gets noisy in production logs.
 const SAMPLE_RATE = parseSampleRate(publicEnv.PUBLIC_ERROR_SAMPLE_RATE, 0.05);
+
+const MAX_REPORTS = 10;
+const reported = new Set<string>();
 
 let installed = false;
 
@@ -35,11 +38,9 @@ interface ErrorReportInput {
 
 function postReport(input: ErrorReportInput): void {
 	if (!browser) return;
-	// content-addressed seed so the same recurring error from the same
-	// page resolves the same sampling decision. drops noise from one
-	// looping bug while still letting other errors through.
 	const seed = `${input.message}|${input.source ?? ''}|${input.line ?? ''}`;
-	if (!shouldSample(seed, SAMPLE_RATE)) return;
+	if (reported.has(seed) || reported.size >= MAX_REPORTS) return;
+	reported.add(seed);
 
 	const payload = {
 		...input,
@@ -50,8 +51,7 @@ function postReport(input: ErrorReportInput): void {
 
 	// keepalive lets the request complete even if the user is navigating
 	// away when the error fired (common case for unhandled rejections on
-	// page unload). text/plain content-type avoids a CORS preflight and
-	// keeps the request body small.
+	// page unload).
 	try {
 		fetch(ENDPOINT, {
 			method: 'POST',
@@ -70,6 +70,7 @@ function postReport(input: ErrorReportInput): void {
 export function installErrorReporter(): void {
 	if (!browser || installed) return;
 	installed = true;
+	if (Math.random() >= SAMPLE_RATE) return;
 
 	window.addEventListener('error', (event) => {
 		postReport({

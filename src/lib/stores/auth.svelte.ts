@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
-import type { User } from 'firebase/auth';
-import { firebaseConfigured, getFirebase } from '$lib/firebase';
+import type { Auth, User } from 'firebase/auth';
+import { firebaseConfigured, getFirebase, getFirebaseAuth } from '$lib/firebase';
 import { logger } from '$lib/log';
 
 // three mutually-exclusive auth modes, resolved server-side and surfaced via the
@@ -29,6 +29,10 @@ class AuthStore {
 	// 'ldap' by hydrateFromServer() when the server says so (ldap is server-only
 	// knowledge the client can't see at construction time).
 	mode = $state<AuthMode>('none');
+
+	private listening = false;
+	// updateProfile mutates the firebase user in place, which $state can't see
+	private profileRev = $state(0);
 
 	// self-host 'none' mode reports disabled = true: no auth gate, no firestore,
 	// anonymous localStorage history. firebase and ldap both report false.
@@ -60,6 +64,7 @@ class AuthStore {
 		if (this.mode === 'ldap') {
 			return this.ldapUser?.name ?? this.ldapUser?.email?.split('@')[0] ?? '';
 		}
+		void this.profileRev;
 		return this.user?.displayName ?? this.user?.email?.split('@')[0] ?? '';
 	}
 
@@ -125,15 +130,36 @@ class AuthStore {
 		if (data.authMode !== 'firebase') this.loading = false;
 	}
 
-	private async setupAuthListener() {
-		try {
-			const { auth } = await getFirebase();
-			const { onAuthStateChanged, getRedirectResult, getAdditionalUserInfo } =
-				await import('firebase/auth');
+	// resolves auth and, in the browser, attaches the state listener on the first call that succeeds
+	private async connect(): Promise<Auth> {
+		const auth = await getFirebaseAuth();
+		if (browser && !this.listening) {
+			this.listening = true;
+			const { onAuthStateChanged } = await import('firebase/auth');
 			onAuthStateChanged(auth, (user) => {
 				this.user = user;
 				this.loading = false;
 			});
+		}
+		return auth;
+	}
+
+	// connect() for the sign-in actions, which report failures through `error`. the ones that can
+	// create an account wait for firestore too, so no account exists that the counter can't record
+	private async connectOrFail({ newAccount = false } = {}): Promise<Auth> {
+		try {
+			if (newAccount) await getFirebase();
+			return await this.connect();
+		} catch (err) {
+			this.error = this.getErrorMessage(err);
+			throw err;
+		}
+	}
+
+	private async setupAuthListener() {
+		try {
+			const auth = await this.connect();
+			const { getRedirectResult, getAdditionalUserInfo } = await import('firebase/auth');
 			// handle redirect result from signInWithRedirect fallback
 			try {
 				const result = await getRedirectResult(auth);
@@ -157,7 +183,7 @@ class AuthStore {
 
 	async signInWithGoogle() {
 		this.error = null;
-		const { auth } = await getFirebase();
+		const auth = await this.connectOrFail({ newAccount: true });
 		const { GoogleAuthProvider, signInWithPopup, signInWithRedirect, getAdditionalUserInfo } =
 			await import('firebase/auth');
 		const provider = new GoogleAuthProvider();
@@ -189,7 +215,7 @@ class AuthStore {
 
 	async signInWithEmail(email: string, password: string) {
 		this.error = null;
-		const { auth } = await getFirebase();
+		const auth = await this.connectOrFail();
 		const { signInWithEmailAndPassword } = await import('firebase/auth');
 		try {
 			await signInWithEmailAndPassword(auth, email, password);
@@ -201,13 +227,14 @@ class AuthStore {
 
 	async signUpWithEmail(email: string, password: string, displayName: string) {
 		this.error = null;
-		const { auth } = await getFirebase();
+		const auth = await this.connectOrFail({ newAccount: true });
 		const { createUserWithEmailAndPassword, updateProfile, sendEmailVerification } =
 			await import('firebase/auth');
 		try {
 			const credential = await createUserWithEmailAndPassword(auth, email, password);
 			if (displayName) {
 				await updateProfile(credential.user, { displayName });
+				this.profileRev++;
 			}
 			// send verification email (non-blocking, don't fail signup if this errors)
 			sendEmailVerification(credential.user).catch((err) => {
@@ -225,7 +252,7 @@ class AuthStore {
 
 	async sendPasswordReset(email: string) {
 		this.error = null;
-		const { auth } = await getFirebase();
+		const auth = await this.connectOrFail();
 		const { sendPasswordResetEmail } = await import('firebase/auth');
 		try {
 			await sendPasswordResetEmail(auth, email);
@@ -248,9 +275,17 @@ class AuthStore {
 				});
 			}
 			this.ldapUser = null;
+			// the service worker keeps visited pages, which carry this user's name and email
+			if ('caches' in globalThis) {
+				try {
+					await Promise.all((await caches.keys()).map((key) => caches.delete(key)));
+				} catch {
+					// sign-out must not fail on this
+				}
+			}
 			return;
 		}
-		const { auth } = await getFirebase();
+		const auth = await getFirebaseAuth();
 		const { signOut: firebaseSignOut } = await import('firebase/auth');
 		try {
 			await firebaseSignOut(auth);

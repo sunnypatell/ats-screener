@@ -1,6 +1,6 @@
-// firebase initialization is deferred behind a dynamic import so the SDK
-// (~480kb minified) is only fetched once a consumer actually needs auth or
-// firestore. landing-page visitors who never sign in pay zero.
+// the sdk is behind dynamic imports so it stays out of the critical bundle. every page
+// loads auth (~127kb) for the signed-in state; firestore (~560kb) only loads for the
+// landing page counter, scan history and /login.
 //
 // using $env/dynamic/public (not /static/public) so the build does not fail
 // on Vercel preview deployments where the PUBLIC_FIREBASE_* vars are scoped
@@ -13,6 +13,7 @@
 // scanner unlocks for anonymous use, and scan history falls back to
 // localStorage. see `firebaseConfigured` below.
 import { env } from '$env/dynamic/public';
+import type { FirebaseApp } from 'firebase/app';
 import type { Auth } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 
@@ -32,32 +33,57 @@ const firebaseConfig = {
 // trimmed so a stray `PUBLIC_FIREBASE_PROJECT_ID= ` in .env reads as unset.
 export const firebaseConfigured: boolean = !!firebaseConfig.projectId?.trim();
 
-let appPromise: Promise<{ auth: Auth; db: Firestore }> | null = null;
+let appPromise: Promise<FirebaseApp> | null = null;
+let authPromise: Promise<Auth> | null = null;
+let firebasePromise: Promise<{ auth: Auth; db: Firestore }> | null = null;
+
+function notConfigured(): Error {
+	return new Error(
+		'firebase is not configured (PUBLIC_FIREBASE_PROJECT_ID is empty). ' +
+			'this is expected for self-hosted instances. guard with `firebaseConfigured` ' +
+			'from $lib/firebase before calling getFirebase().'
+	);
+}
+
+function getFirebaseApp(): Promise<FirebaseApp> {
+	appPromise ??= import('firebase/app')
+		.then(({ initializeApp, getApps }) => getApps()[0] ?? initializeApp(firebaseConfig))
+		.catch((err) => {
+			// lets the next call retry. chrome refetches a dropped chunk, firefox and safari need a reload
+			appPromise = null;
+			throw err;
+		});
+	return appPromise;
+}
+
+// auth only, so the signed-in state does not wait for the much larger firestore sdk
+export function getFirebaseAuth(): Promise<Auth> {
+	if (!firebaseConfigured) return Promise.reject(notConfigured());
+	authPromise ??= Promise.all([getFirebaseApp(), import('firebase/auth')])
+		.then(([app, { getAuth }]) => getAuth(app))
+		.catch((err) => {
+			authPromise = null;
+			throw err;
+		});
+	return authPromise;
+}
 
 // resolves to initialized auth + firestore handles, memoized so repeat callers
 // don't re-trigger the import or the initializeApp call. throws if firebase
 // is not configured; callers MUST guard with `firebaseConfigured` first so
 // the self-host path never reaches the firebase SDK at all.
 export function getFirebase(): Promise<{ auth: Auth; db: Firestore }> {
-	if (!firebaseConfigured) {
-		return Promise.reject(
-			new Error(
-				'firebase is not configured (PUBLIC_FIREBASE_PROJECT_ID is empty). ' +
-					'this is expected for self-hosted instances. guard with `firebaseConfigured` ' +
-					'from $lib/firebase before calling getFirebase().'
-			)
-		);
-	}
-	if (appPromise) return appPromise;
-	appPromise = (async () => {
-		const [{ initializeApp, getApps }, { getAuth }, { getFirestore }] = await Promise.all([
-			import('firebase/app'),
-			import('firebase/auth'),
-			import('firebase/firestore')
-		]);
-		const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+	if (!firebaseConfigured) return Promise.reject(notConfigured());
+	firebasePromise ??= Promise.all([
+		getFirebaseApp(),
+		getFirebaseAuth(),
+		import('firebase/firestore')
+	])
 		// database was created as 'default' (not '(default)'), must specify explicitly
-		return { auth: getAuth(app), db: getFirestore(app, 'default') };
-	})();
-	return appPromise;
+		.then(([app, auth, { getFirestore }]) => ({ auth, db: getFirestore(app, 'default') }))
+		.catch((err) => {
+			firebasePromise = null;
+			throw err;
+		});
+	return firebasePromise;
 }

@@ -37,10 +37,11 @@ function clipString(v: unknown, max: number): string {
 }
 
 // finite numbers in a sane vitals range. anything else gets nulled out.
-function clipNumber(v: unknown, max: number): number | null {
+// rounded so logs stay readable.
+function clipNumber(v: unknown, max: number, decimals: number): number | null {
 	if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > max) return null;
-	// round to one decimal so logs stay readable
-	return Math.round(v * 10) / 10;
+	const scale = 10 ** decimals;
+	return Math.round(v * scale) / scale;
 }
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -50,10 +51,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			logger.info('vitals.report', {
 				// LCP is wall-clock ms since navigation start; cap at 60s to
 				// drop pathological outliers (a wedged page that never resolved).
-				lcp: clipNumber(body.lcp, 60_000),
+				lcp: clipNumber(body.lcp, 60_000, 1),
 				// CLS is unitless cumulative layout shift; healthy < 0.1, poor > 0.25,
 				// cap at 5 to catch only the truly broken pages.
-				cls: clipNumber(body.cls, 5),
+				cls: clipNumber(body.cls, 5, 3),
 				url: clipString(body.url, 300),
 				ua: clipString(body.ua, 200),
 				at: clipString(body.at, 50)
