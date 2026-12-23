@@ -9,10 +9,11 @@ import { buildProviders, PROVIDER_ENV_KEYS } from './providers';
 import { redactContactDetails } from './redact';
 import { resolveAuthMode } from '$lib/server/auth/config';
 
-// tries each provider in sequence until one succeeds and returns valid JSON
+// tries each provider in sequence until one succeeds and returns JSON the client can use
 async function callLLM(
 	prompt: string,
-	env: Record<string, string>
+	env: Record<string, string>,
+	usable: (parsed: Record<string, unknown>) => boolean
 ): Promise<{ parsed: Record<string, unknown>; provider: string } | null> {
 	const providers = buildProviders(env);
 	for (const provider of providers) {
@@ -47,13 +48,18 @@ async function callLLM(
 			}
 
 			// validate JSON before accepting this provider's response
-			const parsed = extractJSON(text);
+			const parsed = extractJSON(text) as Record<string, unknown> | null;
 			if (!parsed || typeof parsed !== 'object') {
 				logger.warn('llm.provider_unparseable_json', { provider: provider.name });
 				continue;
 			}
+			// the client drops these and scores rule-based, so the next leg gets its chance instead
+			if (!usable(parsed)) {
+				logger.warn('llm.provider_bad_shape', { provider: provider.name });
+				continue;
+			}
 
-			return { parsed: parsed as Record<string, unknown>, provider: provider.name };
+			return { parsed, provider: provider.name };
 		} catch (err) {
 			const isTimeout = err instanceof DOMException && err.name === 'TimeoutError';
 			logger.warn(isTimeout ? 'llm.provider_timeout' : 'llm.provider_failed', {
@@ -114,7 +120,7 @@ interface RequestBody {
 	jobDescription?: string;
 }
 
-export const POST: RequestHandler = async ({ request, locals }) => {
+export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
 	// in ldap self-host mode the scanner sits behind a login, so the analyze API
 	// requires a valid session too (defense in depth). public and unchanged in
 	// the hosted firebase deploy and anonymous self-host (resolveAuthMode is
@@ -132,9 +138,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'no LLM providers configured', fallback: true }, { status: 503 });
 	}
 
-	// rate limiting per IP
-	const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
-	const limit = checkRateLimit(ip);
+	// rate limiting per IP. the socket address covers a self-host with no proxy in front
+	let ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+	try {
+		ip ||= getClientAddress();
+	} catch {
+		// adapter-node throws when ADDRESS_HEADER is set and the request skipped the proxy
+	}
+	const limit = checkRateLimit(ip || 'unknown');
 	if (!limit.allowed) {
 		const reasonMsg =
 			limit.reason === 'minute' ? 'too many requests this minute' : 'daily limit reached';
@@ -194,15 +205,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	// build the prompt based on mode
 	let prompt: string;
+	let usable: Parameters<typeof callLLM>[2];
 
 	switch (body.mode) {
 		case 'full-score':
 			if (!body.resumeText) throw error(400, 'resumeText is required');
 			prompt = buildFullScoringPrompt(redactContactDetails(body.resumeText), body.jobDescription);
+			usable = (parsed) => Array.isArray(parsed.results) && parsed.results.length > 0;
 			break;
 		case 'analyze-jd':
 			if (!body.jobDescription) throw error(400, 'jobDescription is required');
 			prompt = buildJDAnalysisPrompt(body.jobDescription);
+			usable = (parsed) => !Array.isArray(parsed);
 			break;
 		default:
 			throw error(400, 'invalid mode');
@@ -224,7 +238,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	const result = await callLLM(prompt, keys);
+	const result = await callLLM(prompt, keys, usable);
 
 	if (!result) {
 		// every leg failing is an outage, not a retryable blip - the per-provider

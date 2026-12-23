@@ -69,24 +69,23 @@ async function callProvider(provider, prompt, timeoutMs) {
 	const budget = Math.min(timeoutMs ?? provider.timeoutMs, provider.timeoutMs);
 	const { url, init } = provider.buildRequest(prompt, secret);
 	const t = performance.now();
+	const elapsed = () => Math.round(performance.now() - t);
 	try {
-		const ctrl = new AbortController();
-		const timer = setTimeout(() => ctrl.abort(), budget);
-		const res = await fetch(url, { ...init, signal: ctrl.signal });
-		clearTimeout(timer);
-		const ms = Math.round(performance.now() - t);
+		// one signal for headers and body, like the route, so a stalled body can't pass as OK
+		const res = await fetch(url, { ...init, signal: AbortSignal.timeout(budget) });
 
 		if (!res.ok) {
 			const err = await res.text().catch(() => '');
 			return {
 				status: classify(res.status),
-				ms,
+				ms: elapsed(),
 				httpStatus: res.status,
 				detail: err.slice(0, 160)
 			};
 		}
 
 		const data = await res.json();
+		const ms = elapsed();
 		const text = provider.extractText(data);
 		if (!text) return { status: 'EMPTY', ms };
 
@@ -96,9 +95,8 @@ async function callProvider(provider, prompt, timeoutMs) {
 
 		return { status: 'OK', ms, keys: Object.keys(parsed).slice(0, 5) };
 	} catch (err) {
-		const ms = Math.round(performance.now() - t);
-		const isTimeout = err.name === 'AbortError';
-		return { status: isTimeout ? 'TIMEOUT' : 'ERROR', ms, detail: err.message };
+		const isTimeout = err.name === 'TimeoutError';
+		return { status: isTimeout ? 'TIMEOUT' : 'ERROR', ms: elapsed(), detail: err.message };
 	}
 }
 

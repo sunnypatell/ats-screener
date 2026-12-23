@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SKILLS_TAXONOMY } from '$engine/nlp';
 import { redactContactDetails } from '../../../src/routes/api/analyze/redact';
 
 const resume = `Jordan Avery Whitfield
@@ -65,6 +66,35 @@ describe('redactContactDetails', () => {
 		}
 	});
 
+	it('replaces links written without a scheme, but not bare domains', () => {
+		expect(redactContactDetails('x\nwww.janedoe.com/cv | janedoe.dev | ASP.NET')).toBe(
+			'x\n[website] | janedoe.dev | ASP.NET'
+		);
+	});
+
+	// linkedin percent-encodes accents in the address it copies
+	it.each([
+		'linkedin.com/in/jos%C3%A9-garc%C3%ADa-12345/',
+		'https://www.linkedin.com/in/josé-garcía',
+		'linkedin.com/mwlite/in/jane-doe',
+		'linkedin.com/pub/jane-doe',
+		'josé@garcía.com',
+		'j.müller@straße.de'
+	])('takes the whole of an address with accents (%s)', (address) => {
+		expect(redactContactDetails(`EXPERIENCE\n${address} | Berlin`)).toMatch(
+			/^EXPERIENCE\n\[(linkedin|email)\] \| Berlin$/
+		);
+	});
+
+	it('keeps text without spaces that touches an address', () => {
+		expect(redactContactDetails('EXPERIENCE\n熟悉Python请联系zhang@qq.com谢谢')).toBe(
+			'EXPERIENCE\n熟悉Python请联系[email]谢谢'
+		);
+		expect(redactContactDetails('EXPERIENCE\n作品github.com/zhangwei包含三个项目')).toBe(
+			'EXPERIENCE\n作品[github]包含三个项目'
+		);
+	});
+
 	it('finds the real name when a title line comes first', () => {
 		const titled =
 			'Software Engineer\nPriya Raman\npriya@example.com\n\nEXPERIENCE\n- built things';
@@ -76,5 +106,94 @@ describe('redactContactDetails', () => {
 	it('leaves a resume with no contact details untouched', () => {
 		const plain = 'EXPERIENCE\n- Led a team of 5 from 2018 to 2022\n\nSKILLS\nGo, SQL';
 		expect(redactContactDetails(plain)).toBe(plain);
+	});
+
+	// quadratic patterns took tens of seconds here and froze every other scan on the instance
+	it('stays linear on long unbroken runs', () => {
+		const runs = ['a'.repeat(50_000), 'x' + '-'.repeat(49_998) + 'x', 'A '.repeat(25_000)];
+		const start = performance.now();
+		for (const run of runs) expect(redactContactDetails(run)).toBe(run);
+		expect(performance.now() - start).toBeLessThan(1000);
+	});
+});
+
+describe('names in a headline', () => {
+	// no address in here, so these lines are judged by the word lists alone
+	const REST = '\nEXPERIENCE\n- Built things';
+	const redactFirstLine = (line: string) => redactContactDetails(`${line}\n${REST}`).split('\n')[0];
+
+	it.each([
+		['José García', '[name]'],
+		['Zoë Müller', '[name]'],
+		['Nguyễn Văn An', '[name]'],
+		['Иван Петров', '[name]'],
+		['王伟', '[name]'],
+		['Jane O’Brien', '[name]'],
+		['Jane Doe, PhD', '[name], PhD'],
+		['Jane Doe, MBA, CPA', '[name], MBA, CPA'],
+		['Dr. Søren Ångström, M.D.', 'Dr. [name], M.D.'],
+		['Jane Doe (She/Her)', '[name] (She/Her)'],
+		['Jane Doe | Toronto, ON', '[name] | Toronto, ON'],
+		['Jane Doe | Software Engineer', '[name] | Software Engineer'],
+		['JANE DOE | SOFTWARE ENGINEER', '[name] | SOFTWARE ENGINEER'],
+		['Jane Doe ● Berlin', '[name] ● Berlin'],
+		['Jane Doe – jane@x.com', '[name] – [email]']
+	])('%s', (line, expected) => {
+		expect(redactFirstLine(line)).toBe(expected);
+	});
+
+	// a wrong name is deleted from the whole resume, so these must reach the scorer as written
+	it.each([
+		'Registered Nurse | BLS, ACLS',
+		'Machine Learning, Python, SQL',
+		'Data Science | Python | SQL',
+		'Tech Lead | Acme',
+		'Staff Accountant (CPA)',
+		'San Francisco - CA',
+		'Thunder Bay - ON P7B 1A1',
+		'Silver Spring, MD',
+		'Senior Software Engineer',
+		'Curriculum Vitae',
+		'Core Competencies | Leadership',
+		'Développeur Web | Paris',
+		'Northwind Traders | Jan 2021 - Present',
+		'个人简历',
+		'Compétences Techniques',
+		'Jane | Toronto, ON'
+	])('leaves "%s" and still finds the name below it', (line) => {
+		const out = redactContactDetails(`${line}\nMaria Lopez\n${REST}`).split('\n');
+		expect(out.slice(0, 2)).toEqual([line, '[name]']);
+	});
+
+	it('never takes a skill the scorer knows', () => {
+		for (const skill of SKILLS_TAXONOMY.flatMap((c) => c.skills)) {
+			const line = `${skill.replace(/\b[a-z]/g, (c) => c.toUpperCase())} | Acme`;
+			expect(redactFirstLine(line)).toBe(line);
+		}
+	});
+
+	it('checks a headline no list knows against the addresses in the resume', () => {
+		const first = (line: string, address: string) =>
+			redactContactDetails(`${line}\n${address}\n${REST}`).split('\n')[0];
+		expect(first('Court Reporter | Boston', 'maria.lopez@gmail.com')).toBe(
+			'Court Reporter | Boston'
+		);
+		expect(first('Mail Carrier | Boston', 'maria.lopez@gmail.com')).toBe('Mail Carrier | Boston');
+		expect(first('Jürgen Müller | Berlin', 'j.mueller@web.de')).toBe('[name] | Berlin');
+		expect(first('Jane Doe | Berlin', 'LinkedIn.com/in/janedoe')).toBe('[name] | Berlin');
+		expect(first('Jane Doe, LCSW', 'jdoe@gmail.com')).toBe('[name], LCSW');
+		// a known credential is proof enough
+		expect(first('Jane Doe, PhD', 'sunny99@gmail.com')).toBe('[name], PhD');
+	});
+
+	it('looks past a title line for a name on its own', () => {
+		expect(redactContactDetails(`Software Engineer\nJosé García\n${REST}`)).toContain('\n[name]\n');
+		const employer = `Software Engineer\nAcme Rockets | Toronto\n${REST}`;
+		expect(redactContactDetails(employer)).toContain('Acme Rockets | Toronto');
+	});
+
+	it('replaces the name everywhere it repeats', () => {
+		const out = redactContactDetails(`José García, PhD\n${REST}\nJosé García - page 2`);
+		expect(out).not.toContain('García');
 	});
 });

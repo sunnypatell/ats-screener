@@ -21,24 +21,38 @@ const groq = (content: string) => Response.json({ choices: [{ message: { content
 const calls = () => upstream.mock.calls.map(([url]) => String(url));
 
 let n = 0;
-async function post(body: unknown, init: { ip?: string; type?: string; user?: object } = {}) {
+interface Init {
+	ip?: string;
+	// the socket address, seen on its own when no proxy adds x-forwarded-for
+	socket?: string;
+	type?: string;
+	user?: object;
+}
+async function post(body: unknown, init: Init = {}) {
+	const headers = new Headers({ 'content-type': init.type ?? 'application/json' });
+	if (init.ip || !init.socket) headers.set('x-forwarded-for', init.ip ?? `10.1.0.${++n}`);
 	const request = new Request('http://localhost/api/analyze', {
 		method: 'POST',
-		headers: {
-			'content-type': init.type ?? 'application/json',
-			'x-forwarded-for': init.ip ?? `10.1.0.${++n}`
-		},
+		headers,
 		body: typeof body === 'string' ? body : JSON.stringify(body)
 	});
+	const getClientAddress = () => {
+		if (init.socket === 'unknown') throw new Error('address header missing');
+		return init.socket ?? '127.0.0.1';
+	};
 	try {
-		return await POST({ request, locals: { user: init.user ?? null } } as never);
+		return await POST({
+			request,
+			getClientAddress,
+			locals: { user: init.user ?? null }
+		} as never);
 	} catch (err) {
 		// kit's error() throws an HttpError, which the framework turns into a response
 		return new Response(null, { status: (err as { status: number }).status });
 	}
 }
 // unique text per call, so the prompt cache never answers for another test
-const scan = (init?: Parameters<typeof post>[1]) =>
+const scan = (init?: Init) =>
 	post({ mode: 'full-score', resumeText: `${RESUME} run ${++n}` }, init);
 
 beforeEach(() => {
@@ -73,9 +87,28 @@ describe('POST /api/analyze: provider chain', () => {
 		upstream
 			.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'))
 			.mockResolvedValueOnce(groq(''))
-			.mockResolvedValueOnce(gemini('{"results":[]}'));
+			.mockResolvedValueOnce(gemini('{"results":[1]}'));
 		expect((await scan()).status).toBe(200);
 		expect(upstream).toHaveBeenCalledTimes(3);
+	});
+
+	it.each(['{}', '[]', '{"results":[]}', '{"error":"cannot"}'])(
+		'moves on from a reply without results and never caches it: %s',
+		async (bad) => {
+			upstream.mockResolvedValueOnce(gemini(bad)).mockResolvedValueOnce(groq('{"results":[1]}'));
+			const body = { mode: 'full-score', resumeText: `${RESUME} bad shape ${bad}` };
+			const good = { results: [1], _provider: 'groq-gpt-oss-120b' };
+			expect(await (await post(body)).json()).toMatchObject({ ...good, _cached: false });
+			expect(await (await post(body)).json()).toMatchObject({ ...good, _cached: true });
+			expect(upstream).toHaveBeenCalledTimes(2);
+		}
+	);
+
+	it('accepts a job description analysis, which has no results array', async () => {
+		upstream.mockResolvedValueOnce(gemini('{"requiredSkills":["sql"]}'));
+		const res = await post({ mode: 'analyze-jd', jobDescription: `needs sql ${++n}` });
+		expect(await res.json()).toMatchObject({ requiredSkills: ['sql'], _fallback: false });
+		expect(upstream).toHaveBeenCalledTimes(1);
 	});
 
 	it('answers 503 with fallback: true once every leg has failed', async () => {
@@ -139,6 +172,19 @@ describe('POST /api/analyze: rejected before any provider call', () => {
 		const res = await scan({ ip: '10.9.9.9' });
 		expect(res.status).toBe(429);
 		expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
+	});
+
+	it('limits by socket address without a proxy, and by x-forwarded-for behind one', async () => {
+		for (let i = 0; i < 11; i++) {
+			expect((await post('null', { socket: `10.8.0.${i}` })).status).toBe(400);
+		}
+		for (let i = 0; i < 10; i++) await post('null', { ip: '10.7.7.7', socket: `10.8.1.${i}` });
+		expect((await post('null', { ip: '10.7.7.7', socket: '10.8.1.99' })).status).toBe(429);
+	});
+
+	// adapter-node throws here when a request skips the proxy named in ADDRESS_HEADER
+	it('still answers when the socket address cannot be read', async () => {
+		expect((await post('null', { socket: 'unknown' })).status).toBe(400);
 	});
 
 	it('401 without a session in ldap mode', async () => {

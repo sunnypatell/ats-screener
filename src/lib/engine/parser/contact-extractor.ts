@@ -46,7 +46,7 @@ function extractFirst(text: string, regex: RegExp): string | null {
 }
 
 // extracts candidate name from first few lines (short, non-url, 2-5 word line)
-function extractName(lines: string[]): string | null {
+export function extractName(lines: string[]): string | null {
 	for (const line of lines.slice(0, 5)) {
 		const trimmed = line.trim();
 		if (trimmed.length === 0) continue;

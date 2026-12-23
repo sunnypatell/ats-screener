@@ -64,6 +64,20 @@ describe('checkRateLimit: windows', () => {
 	});
 });
 
+describe('checkRateLimit: retention', () => {
+	afterEach(() => vi.useRealTimers());
+
+	// the privacy notice says an ip is kept for up to a day
+	it('forgets every address a day after its scan', () => {
+		vi.useFakeTimers({ now: Date.now() + 10 * 86_400_000 });
+		checkRateLimit(uniqueIp());
+		checkRateLimit(uniqueIp());
+		vi.advanceTimersByTime(86_400_001);
+		checkRateLimit(uniqueIp());
+		expect(getRateLimitStats()).toMatchObject({ minuteMapSize: 1, dailyMapSize: 1 });
+	});
+});
+
 describe('checkRateLimit: independence between IPs', () => {
 	it('treats different IPs as independent', () => {
 		const a = uniqueIp();
