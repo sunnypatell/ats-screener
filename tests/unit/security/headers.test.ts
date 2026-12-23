@@ -10,7 +10,10 @@ import { handle } from '../../../src/hooks.server';
 import { resolveLdapConfig } from '../../../src/lib/server/auth/config';
 import { makeSessionPayload, signSession } from '../../../src/lib/server/auth/session';
 
+type Preload = (input: { type: string; path: string }) => boolean;
+
 async function run(url: string, init: { response?: Response; cookie?: string } = {}) {
+	let preload: Preload = () => false;
 	const event = {
 		url: new URL(url),
 		locals: {} as { user?: unknown },
@@ -18,9 +21,12 @@ async function run(url: string, init: { response?: Response; cookie?: string } =
 	};
 	const response = await handle({
 		event,
-		resolve: async () => init.response ?? new Response('ok')
+		resolve: async (_: unknown, opts: { preload: Preload }) => {
+			preload = opts.preload;
+			return init.response ?? new Response('ok');
+		}
 	} as never);
-	return { headers: response.headers, user: event.locals.user };
+	return { headers: response.headers, user: event.locals.user, preload };
 }
 
 beforeEach(() => {
@@ -34,7 +40,7 @@ describe('security headers', () => {
 			// 2 years is the chrome preload-list minimum
 			'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
 			'referrer-policy': 'strict-origin-when-cross-origin',
-			'permissions-policy': expect.stringMatching(/interest-cohort=\(\).*browsing-topics=\(\)/),
+			'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 			'x-content-type-options': 'nosniff',
 			'x-frame-options': 'DENY',
 			// plain same-origin would cut window.opener and break firebase signInWithPopup
@@ -69,6 +75,38 @@ describe('security headers', () => {
 	it('/api/og opts out of same-origin corp on both response paths', () => {
 		const og = readFileSync(join(process.cwd(), 'src/routes/api/og/+server.ts'), 'utf-8');
 		expect(og.match(/'Cross-Origin-Resource-Policy': 'cross-origin'/g)?.length).toBe(2);
+	});
+});
+
+describe('cdn caching of page html', () => {
+	const page = (status = 200) =>
+		new Response('<html>', { status, headers: { 'x-sveltekit-page': 'true' } });
+	const cdn = async (response: Response) =>
+		(await run('https://ats.example/', { response })).headers.get('vercel-cdn-cache-control');
+
+	it('lets the cdn keep a page, and nothing but a page', async () => {
+		expect(await cdn(page())).toBe('public, max-age=86400, stale-while-revalidate=86400');
+		expect(await cdn(page(404))).toBeNull();
+		expect(await cdn(new Response('{}'))).toBeNull();
+	});
+
+	// the html carries the signed-in user there, so a shared copy would leak one to the next
+	it('never does so in ldap mode', async () => {
+		env.LDAP_URL = 'ldaps://dc.corp.local:636';
+		expect(await cdn(page())).toBeNull();
+	});
+});
+
+describe('preloads', () => {
+	it('adds the latin text font to the js and css kit preloads by default', async () => {
+		const { preload } = await run('https://ats.example/');
+		const font = (path: string) => preload({ type: 'font', path });
+		expect(preload({ type: 'js', path: 'a.js' })).toBe(true);
+		expect(preload({ type: 'css', path: 'a.css' })).toBe(true);
+		expect(preload({ type: 'asset', path: './_app/immutable/assets/a.png' })).toBe(false);
+		expect(font('./_app/immutable/assets/geist-latin.B1x_2.woff2')).toBe(true);
+		expect(font('./_app/immutable/assets/geist-latin-ext.B1x_2.woff2')).toBe(false);
+		expect(font('./_app/immutable/assets/geist-mono-latin.B1x_2.woff2')).toBe(false);
 	});
 });
 

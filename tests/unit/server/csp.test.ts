@@ -54,9 +54,9 @@ describe('buildContentSecurityPolicy: invariants in every mode', () => {
 			expect(csp).toContain("form-action 'self'");
 		});
 
-		it(`(${label}) keeps google fonts (Geist loads from there regardless of auth)`, () => {
-			expect(csp).toContain('https://fonts.googleapis.com');
-			expect(csp).toContain('https://fonts.gstatic.com');
+		it(`(${label}) loads styles and fonts from this origin only`, () => {
+			expect(csp).toContain("style-src 'self' 'unsafe-inline';");
+			expect(csp).toContain("font-src 'self';");
 		});
 	}
 });

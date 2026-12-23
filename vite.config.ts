@@ -29,8 +29,23 @@ function firebaseClientOnly(): Plugin {
 	};
 }
 
+// jspdf only imports these for doc.html() and svg images. the report uses neither, drop this if it does
+function jspdfWithoutOptionals(): Plugin {
+	const optional = ['html2canvas', 'canvg', 'dompurify'];
+	return {
+		name: 'jspdf-without-optionals',
+		apply: 'build',
+		enforce: 'pre',
+		resolveId(id, importer, opts) {
+			if (!opts?.ssr && optional.includes(id) && importer?.includes('jspdf')) {
+				return { id, external: true };
+			}
+		}
+	};
+}
+
 export default defineConfig({
-	plugins: [firebaseClientOnly(), sveltekit()],
+	plugins: [firebaseClientOnly(), jspdfWithoutOptionals(), sveltekit()],
 	define: {
 		__APP_VERSION__: JSON.stringify(pkg.version)
 	},

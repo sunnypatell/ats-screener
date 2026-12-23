@@ -7,7 +7,7 @@ import { GET } from '../../src/routes/releases.xml/+server';
 describe('/releases.xml', () => {
 	it('leads with the version in package.json', async () => {
 		const url = new URL('https://ats.example/releases.xml');
-		const xml = await (await GET({ url, request: new Request(url) } as never)).text();
+		const xml = await (await GET({ url } as never)).text();
 		const titles = [...xml.matchAll(/<title>ATS Screener v([^<]+)<\/title>/g)].map((m) => m[1]);
 		expect(titles[0]).toBe(pkg.version);
 		expect(titles).toContain('0.5.1');

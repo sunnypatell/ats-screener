@@ -8,7 +8,6 @@ import type { RequestHandler } from './$types';
 // Vercel's static handler already serves files with explicit extensions
 // (.html/.css/.js/etc), so this only fires when no file matched.
 //
-// fs/path live ONLY here so they don't leak into the edge bundle for /api/og.
 // Note: path.join('/foo', '/bar') returns '/foo/bar' (Node concatenates absolute
 // segments after the first), so a leading slash on url.pathname doesn't drop
 // staticBase. The real risk is path traversal via "/docs/../../etc/passwd";

@@ -7,14 +7,11 @@ import { describe, expect, it } from 'vitest';
 // so future changes cannot silently undo them.
 //
 // invariants held:
-// 1. app.html preloads the critical Geist font stylesheet (LCP: reduces
-//    font-swap jank by fetching @font-face rules sooner)
-// 2. app.html has no remote @import url(https:) in CSS (all font loading
-//    goes through explicit <link> elements that the browser can see and
-//    prioritise, not through late-discovered CSS @imports)
-// 3. firebase dns-prefetch hints are present (regression net for the
+// 1. nothing render-blocking comes from another host (an unreachable font
+//    host used to leave the page blank)
+// 2. firebase dns-prefetch hints are present (regression net for the
 //    dns-prefetch work already in place)
-// 4. every <img> in .svelte files that has static dimensions must have
+// 3. every <img> in .svelte files that has static dimensions must have
 //    both width AND height attrs (CLS: explicit dimensions prevent layout
 //    shift while the image loads)
 
@@ -41,18 +38,27 @@ function walk(dir: string): string[] {
 }
 
 describe('lcp/cls readiness guards', () => {
-	it('app.html preloads the google fonts stylesheet (critical font for LCP)', () => {
+	it('fonts, styles and scripts never come from another host', () => {
 		const html = readFileSync(APP_HTML, 'utf-8');
-		// must have a <link rel="preload" as="style"> pointing at the fonts
-		// googleapis css (which contains the @font-face rules with display=swap)
-		expect(html).toMatch(/rel="preload"\s[^>]*as="style"[^>]*fonts\.googleapis\.com/);
+		expect(html).not.toMatch(/<(link|script)\b[^>]*(href|src)="(https?:)?\/\//i);
+		const styles = join(SRC_ROOT, 'lib', 'styles');
+		const sheets = readdirSync(styles).filter((name) => name.endsWith('.css'));
+		for (const file of [
+			APP_HTML,
+			join(SRC_ROOT, 'app.css'),
+			...sheets.map((name) => join(styles, name))
+		]) {
+			expect(readFileSync(file, 'utf-8'), file).not.toMatch(
+				/(url\(|@import)\s*['"]?(https?:)?\/\//i
+			);
+		}
 	});
 
-	it('app.html has no remote @import url(https:) patterns (no late-discovered css font loads)', () => {
-		const html = readFileSync(APP_HTML, 'utf-8');
-		// @import url(https: inside a <style> block would hide font fetches from
-		// the preload scanner and delay LCP
-		expect(html).not.toMatch(/@import\s+url\s*\(\s*https:/i);
+	it('app.css loads geist under the file names the service worker and the preload match', () => {
+		expect(readFileSync(join(SRC_ROOT, 'app.css'), 'utf-8')).toContain('$styles/fonts.css');
+		const fonts = readFileSync(join(SRC_ROOT, 'lib', 'styles', 'fonts.css'), 'utf-8');
+		expect(fonts).toMatch(/font-family: 'Geist';[^}]*\/geist-latin\.woff2'/);
+		expect(fonts).toMatch(/font-family: 'Geist Mono';[^}]*\/geist-mono-latin\.woff2'/);
 	});
 
 	it('root layout retains dns-prefetch hints for firebase auth hosts (firebase mode only)', () => {
@@ -80,10 +86,24 @@ describe('lcp/cls readiness guards', () => {
 		expect(html).not.toContain('//firestore.googleapis.com');
 	});
 
-	it('app.html retains preconnect to fonts.googleapis.com and fonts.gstatic.com', () => {
-		const html = readFileSync(APP_HTML, 'utf-8');
-		expect(html).toMatch(/rel="preconnect"[^>]*fonts\.googleapis\.com/);
-		expect(html).toMatch(/rel="preconnect"[^>]*fonts\.gstatic\.com/);
+	it('open-props.css holds every value normalize reads, as the package defines it', () => {
+		// normalize still comes from the package, so a bump can read a value the slice lacks
+		const css = (path: string) => readFileSync(join(PROJECT_ROOT, path), 'utf-8');
+		const values = (text: string) => {
+			const found = new Map<string, string>();
+			for (const [, name, value] of text.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) {
+				if (!found.has(name)) found.set(name, value.replace(/\s+|\b0(?=\.)/g, ''));
+			}
+			return found;
+		};
+		const full = values(css('node_modules/open-props/open-props.min.css'));
+		const slice = css('src/lib/styles/open-props.css');
+		const kept = values(slice);
+		const read = [
+			...(css('node_modules/open-props/normalize.min.css') + slice).matchAll(/var\((--[\w-]+)/g)
+		].map((match) => match[1]);
+		expect(read.filter((name) => full.has(name)).length).toBeGreaterThan(0);
+		expect(read.filter((name) => kept.get(name) !== full.get(name))).toEqual([]);
 	});
 
 	it('every static <img> in src/ has both width and height attributes (prevents CLS)', () => {

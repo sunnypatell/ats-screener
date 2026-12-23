@@ -1,7 +1,17 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
 	import SeoHead from '$components/seo/SeoHead.svelte';
+	import { prefersReducedMotion } from '$lib/a11y';
+
+	const heading = $derived(
+		page.status === 404
+			? 'page not found'
+			: page.status === 429
+				? 'Too many requests'
+				: page.status >= 500
+					? 'Something went wrong'
+					: 'Unexpected error'
+	);
 
 	// --- 404-specific state ---
 
@@ -18,8 +28,9 @@
 
 	const glitchChars = '0123456789!#$%&?@\\|/[]{}';
 
+	let glitchTimer: ReturnType<typeof setInterval>;
+
 	function runGlitch() {
-		if (reducedMotion) return;
 		const target = '404';
 		const totalMs = 800;
 		const fps = 20;
@@ -28,7 +39,7 @@
 		let tick = 0;
 
 		glitchActive = true;
-		const id = setInterval(() => {
+		glitchTimer = setInterval(() => {
 			tick++;
 			// progressively settle: early ticks are fully scrambled,
 			// later ticks converge back to "404"
@@ -42,7 +53,7 @@
 				)
 				.join('');
 			if (tick >= steps) {
-				clearInterval(id);
+				clearInterval(glitchTimer);
 				glitchText = target;
 				glitchActive = false;
 			}
@@ -56,19 +67,20 @@
 		mouseY = ((e.clientY - rect.top) / rect.height) * 100;
 	}
 
-	onMount(() => {
-		reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-		if (!reducedMotion) {
-			// initial glitch after a short paint delay
-			const t1 = setTimeout(runGlitch, 400);
-			// repeat glitch every ~5 seconds to keep it alive
-			const interval = setInterval(runGlitch, 5000);
-			return () => {
-				clearTimeout(t1);
-				clearInterval(interval);
-			};
-		}
+	$effect(() => {
+		const still = prefersReducedMotion();
+		reducedMotion = still;
+		// the other statuses render the plain card, nothing there glitches
+		if (still || page.status !== 404) return;
+		// initial glitch after a short paint delay
+		const t1 = setTimeout(runGlitch, 400);
+		// repeat glitch every ~5 seconds to keep it alive
+		const interval = setInterval(runGlitch, 5000);
+		return () => {
+			clearTimeout(t1);
+			clearInterval(interval);
+			clearInterval(glitchTimer);
+		};
 	});
 
 	const suggestedLinks = [
@@ -80,8 +92,10 @@
 </script>
 
 <SeoHead
-	title="404, page not found | ATS Screener"
-	description="The page you're looking for doesn't exist or has moved."
+	title={`${page.status}, ${heading.toLowerCase()} | ATS Screener`}
+	description={page.status === 404
+		? "The page you're looking for doesn't exist or has moved."
+		: 'ATS Screener could not load this page.'}
 	noIndex
 />
 
@@ -120,7 +134,7 @@
 
 		<!-- thinking bitmoji parked in the corner, gentle bob, hidden for reduced motion -->
 		<img
-			src="/thinking-bitmoji.png"
+			src="/thinking-bitmoji.webp"
 			alt=""
 			width="180"
 			height="180"
@@ -133,7 +147,7 @@
 
 		<div class="content">
 			<!-- giant glitch numerals -->
-			<div class="numeral-wrap" aria-label="404">
+			<div class="numeral-wrap" role="heading" aria-level="1" aria-label="404, page not found">
 				<span class="numeral" class:glitch={glitchActive} aria-hidden="true">{glitchText}</span>
 			</div>
 
@@ -146,7 +160,7 @@
 
 			<!-- suggested navigation links -->
 			<nav class="suggested-nav" aria-label="suggested pages">
-				{#each suggestedLinks as link}
+				{#each suggestedLinks as link (link.href)}
 					<a href={link.href} class="nav-chip">
 						{#if link.icon === 'home'}
 							<svg
@@ -224,15 +238,7 @@
 
 		<div class="error-card">
 			<div class="error-status">{page.status}</div>
-			<h1 class="error-title">
-				{#if page.status === 429}
-					Too many requests
-				{:else if page.status >= 500}
-					Something went wrong
-				{:else}
-					Unexpected error
-				{/if}
-			</h1>
+			<h1 class="error-title">{heading}</h1>
 			<p class="error-message">
 				{#if page.error?.message && page.status !== 500}
 					{page.error.message}

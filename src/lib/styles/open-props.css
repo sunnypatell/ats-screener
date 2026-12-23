@@ -1,0 +1,80 @@
+/* the open-props 1.7.23 values its normalize sheet reads, the other ~530 were never used */
+:where(html) {
+	--font-system-ui:
+		system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, sans-serif;
+	--font-monospace-code:
+		Dank Mono, Operator Mono, Inconsolata, Fira Mono, ui-monospace, SF Mono, Monaco,
+		Droid Sans Mono, Source Code Pro, Cascadia Code, Menlo, Consolas, DejaVu Sans Mono, monospace;
+	--font-weight-7: 700;
+	--font-weight-9: 900;
+	--font-lineheight-1: 1.25;
+	--font-lineheight-3: 1.5;
+	--font-size-0: 0.75rem;
+	--font-size-1: 1rem;
+	--font-size-2: 1.1rem;
+	--font-size-3: 1.25rem;
+	--font-size-4: 1.5rem;
+	--font-size-5: 2rem;
+	--font-size-6: 2.5rem;
+	--font-size-8: 3.5rem;
+	--size-1: 0.25rem;
+	--size-2: 0.5rem;
+	--size-3: 1rem;
+	--size-4: 1.25rem;
+	--size-5: 1.5rem;
+	--size-8: 3rem;
+	--size-10: 5rem;
+	--size-fluid-5: max(4rem, min(5vw, 5rem));
+	--size-content-1: 20ch;
+	--size-content-2: 45ch;
+	--size-content-3: 60ch;
+	--size-header-1: 20ch;
+	--size-header-2: 25ch;
+	--size-header-3: 35ch;
+	--size-relative-4: 1.25ch;
+	--ease-2: cubic-bezier(0.25, 0, 0.4, 1);
+	--shadow-color: 220 3% 15%;
+	--shadow-strength: 1%;
+	--shadow-strength-3: calc(var(--shadow-strength) + 2%);
+	--shadow-strength-4: calc(var(--shadow-strength) + 3%);
+	--shadow-strength-5: calc(var(--shadow-strength) + 4%);
+	--shadow-strength-6: calc(var(--shadow-strength) + 5%);
+	--shadow-strength-7: calc(var(--shadow-strength) + 6%);
+	--shadow-strength-8: calc(var(--shadow-strength) + 7%);
+	--shadow-6:
+		0 -1px 2px 0 hsl(var(--shadow-color)/var(--shadow-strength-3)),
+		0 3px 2px -2px hsl(var(--shadow-color)/var(--shadow-strength-4)),
+		0 7px 5px -2px hsl(var(--shadow-color)/var(--shadow-strength-4)),
+		0 12px 10px -2px hsl(var(--shadow-color)/var(--shadow-strength-5)),
+		0 22px 18px -2px hsl(var(--shadow-color)/var(--shadow-strength-6)),
+		0 41px 33px -2px hsl(var(--shadow-color)/var(--shadow-strength-7)),
+		0 100px 80px -2px hsl(var(--shadow-color)/var(--shadow-strength-8));
+	--gray-0: #f8f9fa;
+	--gray-1: #f1f3f5;
+	--gray-2: #e9ecef;
+	--gray-3: #dee2e6;
+	--gray-4: #ced4da;
+	--gray-6: #868e96;
+	--gray-7: #495057;
+	--gray-8: #343a40;
+	--gray-9: #212529;
+	--gray-12: #030507;
+	--red-2: #ffc9c9;
+	--red-3: #ffa8a8;
+	--red-6: #fa5252;
+	--red-9: #c92a2a;
+	--purple-2: #eebefa;
+	--purple-3: #e599f7;
+	--purple-7: #ae3ec9;
+	--indigo-2: #bac8ff;
+	--indigo-3: #91a7ff;
+	--indigo-7: #4263eb;
+	--blue-5: #339af0;
+	--green-1: #d3f9d8;
+	--green-9: #2b8a3e;
+	--border-size-1: 1px;
+	--border-size-2: 2px;
+	--border-size-3: 5px;
+	--radius-2: 5px;
+	--radius-3: 1rem;
+}

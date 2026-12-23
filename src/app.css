@@ -1,5 +1,6 @@
-@import 'open-props/style';
+@import '$styles/open-props.css';
 @import 'open-props/normalize';
+@import '$styles/fonts.css';
 @import '$styles/tokens.css';
 @import '$styles/global.css';
 @import '$styles/animations.css';
