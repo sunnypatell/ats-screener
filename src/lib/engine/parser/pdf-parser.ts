@@ -1,8 +1,9 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import type { TextItem } from 'pdfjs-dist/types/src/display/api';
+// legacy build: the modern one needs built-ins older safari and chrome lack
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PDFDocumentProxy, TextItem } from 'pdfjs-dist/types/src/display/api';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-	'pdfjs-dist/build/pdf.worker.min.mjs',
+	'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
 	import.meta.url
 ).toString();
 
@@ -27,7 +28,16 @@ interface PDFParseResult {
 // extracts text from a PDF with layout-aware line reconstruction
 export async function parsePDF(file: File): Promise<PDFParseResult> {
 	const buffer = await file.arrayBuffer();
-	const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+	const task = pdfjsLib.getDocument({ data: buffer });
+	try {
+		return await extract(await task.promise);
+	} finally {
+		// pdfjs starts a worker per document; a failed cleanup must not hide the outcome
+		await task.destroy().catch(() => {});
+	}
+}
+
+async function extract(pdf: PDFDocumentProxy): Promise<PDFParseResult> {
 	const pageCount = pdf.numPages;
 
 	const allLines: PDFTextLine[] = [];

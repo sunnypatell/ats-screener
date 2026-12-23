@@ -7,7 +7,7 @@ export {
 	computeKeywordOverlap,
 	extractKeyTerms
 } from './tfidf';
-export { getCanonical, areSynonyms, getSynonyms, normalizeTerms, SYNONYM_GROUPS } from './synonyms';
+export { getCanonical, getSynonyms, normalizeTerms, SYNONYM_GROUPS } from './synonyms';
 export {
 	SKILLS_TAXONOMY,
 	detectIndustry,

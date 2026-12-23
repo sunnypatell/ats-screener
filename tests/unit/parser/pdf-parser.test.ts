@@ -3,10 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { jsPDF } from 'jspdf';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-// node lacks apis the modern pdf.js build needs, the legacy one carries its own
-vi.mock('pdfjs-dist', () => import('pdfjs-dist/legacy/build/pdf.mjs'));
-
-import * as pdfjs from 'pdfjs-dist';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { parseResume } from '$engine/parser';
 
 beforeAll(async () => {
@@ -85,5 +82,19 @@ describe('parseResume: files it refuses', () => {
 		const corrupt = await parseResume(new File(['not a pdf'], 'cv.pdf'));
 		expect(corrupt).toMatchObject({ success: false, resume: null });
 		expect(corrupt.errors[0]).toMatch(/^failed to parse PDF/);
+	});
+});
+
+describe('parseResume: pdf.js cleanup', () => {
+	it('stops the worker after a good and a corrupt pdf, and a failing stop changes neither', async () => {
+		const stop = vi.spyOn(pdfjs.PDFWorker.prototype, 'destroy').mockImplementation(() => {
+			throw new Error('stop failed');
+		});
+		const good = await parse((doc) => doc.text('Jordan Whitfield', 40, 40));
+		expect(good.lines).toEqual(['Jordan Whitfield']);
+		const corrupt = await parseResume(new File(['not a pdf'], 'cv.pdf'));
+		expect(corrupt.errors[0]).toContain('Invalid PDF structure');
+		expect(stop).toHaveBeenCalledTimes(2);
+		stop.mockRestore();
 	});
 });

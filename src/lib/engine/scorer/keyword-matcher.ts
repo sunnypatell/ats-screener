@@ -1,6 +1,6 @@
 import { tokenize } from '$engine/nlp/tokenizer';
 import { computeKeywordOverlap } from '$engine/nlp/tfidf';
-import { getCanonical, areSynonyms } from '$engine/nlp/synonyms';
+import { getCanonical } from '$engine/nlp/synonyms';
 
 interface KeywordMatchResult {
 	score: number;
@@ -29,6 +29,7 @@ export function matchKeywords(
 
 	// also extract canonical forms for synonym matching
 	const resumeCanonicals = new Set(resumeTokens.map((t) => getCanonical(t.normalized)));
+	const resumeLower = resumeText.toLowerCase();
 
 	const matched: string[] = [];
 	const missing: string[] = [];
@@ -53,17 +54,6 @@ export function matchKeywords(
 			continue;
 		}
 
-		// also check if any resume term is a synonym of the JD term
-		let foundSynonym = false;
-		for (const resumeTerm of resumeTerms) {
-			if (areSynonyms(resumeTerm, jdTerm)) {
-				synonymMatched.push(jdTerm);
-				foundSynonym = true;
-				break;
-			}
-		}
-		if (foundSynonym) continue;
-
 		if (strategy === 'fuzzy') {
 			missing.push(jdTerm);
 			continue;
@@ -84,7 +74,7 @@ export function matchKeywords(
 		if (foundPartial) continue;
 
 		// also check the full resume text for multi-word JD terms
-		if (jdTerm.length >= 4 && resumeText.toLowerCase().includes(jdTerm)) {
+		if (jdTerm.length >= 4 && resumeLower.includes(jdTerm)) {
 			matched.push(jdTerm);
 			continue;
 		}

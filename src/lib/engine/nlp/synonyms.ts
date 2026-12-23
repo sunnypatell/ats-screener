@@ -215,13 +215,6 @@ export function getCanonical(term: string): string {
 	return synonymMap.get(term.toLowerCase()) || term.toLowerCase();
 }
 
-// checks if two terms are synonymous
-export function areSynonyms(term1: string, term2: string): boolean {
-	const c1 = getCanonical(term1);
-	const c2 = getCanonical(term2);
-	return c1 === c2;
-}
-
 // finds all known synonyms for a term
 export function getSynonyms(term: string): string[] {
 	const canonical = getCanonical(term);

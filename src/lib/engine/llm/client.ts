@@ -4,6 +4,10 @@ import { logger } from '$lib/log';
 
 const CLIENT_TIMEOUT_MS = 65_000;
 
+// mirror the /api/analyze caps, the prompt reads far less than either
+const MAX_RESUME_CHARS = 50_000;
+const MAX_JD_CHARS = 20_000;
+
 // discriminated result so callers can distinguish "fall back to rule-based"
 // from "user cancelled, do nothing" - the two need different downstream handling
 // rate_limited is treated like error for fallback purposes, but carries a retry
@@ -37,8 +41,8 @@ export async function scoreLLM(
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({
 				mode: 'full-score',
-				resumeText,
-				jobDescription
+				resumeText: resumeText.slice(0, MAX_RESUME_CHARS),
+				jobDescription: jobDescription?.slice(0, MAX_JD_CHARS)
 			}),
 			signal: controller.signal
 		});
