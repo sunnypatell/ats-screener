@@ -102,6 +102,11 @@ class ScoresStore {
 	// async reload (which would otherwise leave scanHistory[1] pointing at the
 	// scan BEFORE the previous one for that brief window)
 	previousScanForComparison = $state<ScanHistoryEntry | null>(null);
+	// describe the results on screen, not whatever is in the job description box now
+	mode = $state<'general' | 'targeted'>('general');
+	scannedAt = $state<number | null>(null);
+	// the job description the in-flight scan was started with
+	private pendingJD: string | null = null;
 
 	// in-flight scoring controller; aborted when a new scan starts or the user resets
 	// not exposed as $state - it's plumbing, not view state
@@ -124,10 +129,6 @@ class ScoresStore {
 
 	get hasJobDescription(): boolean {
 		return this.jobDescription.trim().length > 0;
-	}
-
-	get mode(): 'general' | 'targeted' {
-		return this.hasJobDescription ? 'targeted' : 'general';
 	}
 
 	get history(): ScanHistoryEntry[] {
@@ -159,6 +160,7 @@ class ScoresStore {
 					results: this.results
 				}
 			: (this.scanHistory[0] ?? null);
+		this.pendingJD = this.jobDescription;
 		this.isScoring = true;
 		this.llmFallback = false;
 		this.llmRetryAtMs = null;
@@ -168,10 +170,14 @@ class ScoresStore {
 	}
 
 	finishScoring(results: ScoreResult[], fileName?: string) {
+		const jobDescription = this.pendingJD ?? this.jobDescription;
+		this.pendingJD = null;
 		this.abortController = null;
 		this.results = results;
+		this.mode = jobDescription.trim() ? 'targeted' : 'general';
+		this.scannedAt = Date.now();
 		this.isScoring = false;
-		this.saveToHistory(results, fileName);
+		this.saveToHistory(results, jobDescription, fileName);
 	}
 
 	// load scan history. firestore for the authenticated user on hosted
@@ -215,8 +221,10 @@ class ScoresStore {
 	// save scan results. self-host writes to localStorage, hosted writes to
 	// firestore. both maintain the same MAX_HISTORY cap and newest-first
 	// ordering so consumers see identical shape across the two backends.
-	private async saveToHistory(results: ScoreResult[], fileName?: string) {
+	private async saveToHistory(results: ScoreResult[], jobDescription: string, fileName?: string) {
 		if (!browser || results.length === 0) return;
+		// read before the first await, the store may describe another scan by then
+		const mode = this.mode;
 
 		// self-host path: localStorage only, no firestore round trip, no
 		// scan_logs telemetry (scan_logs is an admin-visibility feature for
@@ -225,12 +233,12 @@ class ScoresStore {
 			const entry: ScanHistoryEntry = {
 				id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
 				timestamp: new Date().toISOString(),
-				mode: this.mode,
+				mode,
 				averageScore: Math.round(results.reduce((s, r) => s + r.overallScore, 0) / results.length),
 				passingCount: results.filter((r) => r.passesFilter).length,
 				results,
 				...(fileName && { fileName }),
-				...(this.jobDescription && { jobDescriptionSnippet: this.jobDescription.slice(0, 200) })
+				...(jobDescription && { jobDescriptionSnippet: jobDescription.slice(0, 200) })
 			};
 			const next = [entry, ...readLocalHistory()].slice(0, MAX_HISTORY);
 			writeLocalHistory(next);
@@ -252,12 +260,12 @@ class ScoresStore {
 			const scansRef = collection(db, 'users', uid, 'scans');
 			const entry: Omit<ScanHistoryEntry, 'id'> = {
 				timestamp: new Date().toISOString(),
-				mode: this.mode,
+				mode,
 				averageScore: Math.round(results.reduce((s, r) => s + r.overallScore, 0) / results.length),
 				passingCount: results.filter((r) => r.passesFilter).length,
 				results,
 				...(fileName && { fileName }),
-				...(this.jobDescription && { jobDescriptionSnippet: this.jobDescription.slice(0, 200) })
+				...(jobDescription && { jobDescriptionSnippet: jobDescription.slice(0, 200) })
 			};
 
 			// strip undefined values (Firestore rejects them)
@@ -356,6 +364,8 @@ class ScoresStore {
 		this.abortController?.abort();
 		this.abortController = null;
 		this.results = entry.results;
+		this.mode = entry.mode;
+		this.scannedAt = Date.parse(entry.timestamp) || null;
 		this.isScoring = false;
 		this.llmFallback = false;
 		this.llmRetryAtMs = null;
@@ -382,6 +392,9 @@ class ScoresStore {
 		this.abortController?.abort();
 		this.abortController = null;
 		this.results = [];
+		this.mode = 'general';
+		this.scannedAt = null;
+		this.pendingJD = null;
 		this.jobDescription = '';
 		this.isScoring = false;
 		this.llmFallback = false;
