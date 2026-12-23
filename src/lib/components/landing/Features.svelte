@@ -87,7 +87,7 @@
 	</div>
 
 	<div class="features-grid">
-		{#each features as feature, i}
+		{#each features as feature, i (feature.title)}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
 				class="feature-card"

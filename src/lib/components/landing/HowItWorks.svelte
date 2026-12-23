@@ -61,7 +61,7 @@
 	</div>
 
 	<div class="steps-grid">
-		{#each steps as step, i}
+		{#each steps as step, i (step.number)}
 			<div class="step-card" style="--accent: {step.accent}; --delay: {i * 0.1}s">
 				<!-- step number badge -->
 				<div class="step-number">{step.number}</div>

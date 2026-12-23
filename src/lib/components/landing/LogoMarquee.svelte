@@ -26,8 +26,8 @@
 	<!-- primary marquee: platform logos (monochrome wordmarks) -->
 	<div class="marquee-container" aria-hidden="true">
 		<div class="marquee-track">
-			{#each [0, 1] as _copy}
-				{#each platforms as platform}
+			{#each [0, 1] as copy (copy)}
+				{#each platforms as platform (platform.name)}
 					<div class="marquee-item">
 						<span class="logo-wordmark">{platform.name}</span>
 						<span class="platform-share">{platform.share}</span>
@@ -40,8 +40,8 @@
 	<!-- secondary marquee: capabilities scrolling opposite direction -->
 	<div class="marquee-container marquee-reverse" aria-hidden="true">
 		<div class="marquee-track reverse">
-			{#each [0, 1] as _copy}
-				{#each capabilities as cap}
+			{#each [0, 1] as copy (copy)}
+				{#each capabilities as cap (cap)}
 					<div class="cap-chip">{cap}</div>
 				{/each}
 			{/each}

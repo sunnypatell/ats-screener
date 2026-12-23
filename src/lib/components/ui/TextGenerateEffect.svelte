@@ -14,15 +14,18 @@
 	let started = $state(false);
 
 	onMount(() => {
+		let interval: ReturnType<typeof setInterval>;
 		const timeout = setTimeout(() => {
 			started = true;
-			const interval = setInterval(() => {
+			interval = setInterval(() => {
 				visibleCount++;
 				if (visibleCount >= words.length) clearInterval(interval);
 			}, 40);
-			return () => clearInterval(interval);
 		}, delay);
-		return () => clearTimeout(timeout);
+		return () => {
+			clearTimeout(timeout);
+			clearInterval(interval);
+		};
 	});
 </script>
 

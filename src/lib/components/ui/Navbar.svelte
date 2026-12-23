@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { browser } from '$app/environment';
+	import { afterNavigate } from '$app/navigation';
 	import Logo from './Logo.svelte';
 	import UserMenu from './UserMenu.svelte';
 	import AuthButton from './AuthButton.svelte';
@@ -9,6 +10,9 @@
 
 	// controls the mobile menu visibility
 	let mobileOpen = $state(false);
+
+	// the navbar outlives page changes, so the menu would stay open over the new page
+	afterNavigate(() => (mobileOpen = false));
 
 	// highlight the active route
 	const currentPath = $derived(page.url.pathname);
@@ -27,7 +31,8 @@
 			// only intercept when NOT already on docs (Starlight handles its own cmd+k)
 			if (!isOnDocs) {
 				e.preventDefault();
-				searchModal?.openSearch();
+				// a held shortcut repeats, which would flicker the modal
+				if (!e.repeat) searchModal?.toggleSearch();
 			}
 		}
 	}
@@ -60,7 +65,7 @@
 			</button>
 		{/if}
 
-		<div class="nav-links" class:open={mobileOpen}>
+		<div id="nav-links" class="nav-links" class:open={mobileOpen}>
 			<a
 				href="/"
 				class="nav-link"
@@ -125,6 +130,8 @@
 			class="nav-toggle"
 			onclick={() => (mobileOpen = !mobileOpen)}
 			aria-label="toggle navigation"
+			aria-expanded={mobileOpen}
+			aria-controls="nav-links"
 		>
 			<span class="bar" class:open={mobileOpen}></span>
 			<span class="bar" class:open={mobileOpen}></span>

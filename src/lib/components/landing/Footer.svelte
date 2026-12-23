@@ -188,7 +188,7 @@
 			<p class="copyright">
 				&copy; {new Date().getFullYear()} Sunny Patel. Open source under MIT License.
 			</p>
-			<p class="tech-stack">Built with SvelteKit 5, TypeScript, and open source.</p>
+			<p class="tech-stack">Built with Svelte 5, TypeScript, and open source.</p>
 		</div>
 	</div>
 </footer>
