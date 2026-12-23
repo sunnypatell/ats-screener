@@ -6,14 +6,10 @@ const rateLimits = new Map<string, { count: number; resetAt: number }>();
 const dailyLimits = new Map<string, { count: number; resetAt: number }>();
 const MAX_RPM = 10;
 const MAX_RPD = 200;
-const MAX_MAP_SIZE = 10_000;
-// throttle the O(n) cleanup so we don't pay it on every request once size > 10k.
-// at 50k unique users/day the daily map exceeds the threshold continuously, and
-// without throttling each request would walk the entire map. running it at most
-// once per CLEANUP_INTERVAL_MS bounds the cost regardless of size
+// expired entries go within this interval of the next scan. the privacy notice says an ip is
+// kept for up to a day, and walking the maps on every request would be O(n)
 const CLEANUP_INTERVAL_MS = 30_000;
-let lastMinuteCleanupAt = 0;
-let lastDailyCleanupAt = 0;
+let lastCleanupAt = 0;
 
 // in-memory counters surfaced by /api/admin/rate-limit-stats. zero storage,
 // per-instance only (lost on cold start), but enough to spot abuse patterns
@@ -33,20 +29,11 @@ export function checkRateLimit(ip: string): RateLimitResult {
 	stats.totalChecks += 1;
 	const now = Date.now();
 
-	// periodically clean up expired entries to prevent unbounded memory growth.
-	// throttled so the O(n) sweep can't fire on every request when the map sits
-	// above MAX_MAP_SIZE (which becomes steady-state at high traffic)
-	if (rateLimits.size > MAX_MAP_SIZE && now - lastMinuteCleanupAt > CLEANUP_INTERVAL_MS) {
-		for (const [key, val] of rateLimits) {
-			if (now > val.resetAt) rateLimits.delete(key);
+	if (now - lastCleanupAt > CLEANUP_INTERVAL_MS) {
+		for (const limits of [rateLimits, dailyLimits]) {
+			for (const [key, val] of limits) if (now > val.resetAt) limits.delete(key);
 		}
-		lastMinuteCleanupAt = now;
-	}
-	if (dailyLimits.size > MAX_MAP_SIZE && now - lastDailyCleanupAt > CLEANUP_INTERVAL_MS) {
-		for (const [key, val] of dailyLimits) {
-			if (now > val.resetAt) dailyLimits.delete(key);
-		}
-		lastDailyCleanupAt = now;
+		lastCleanupAt = now;
 	}
 
 	// check both windows BEFORE incrementing, so a daily-limit failure
@@ -96,7 +83,7 @@ export function getRateLimitStats() {
 		totalBlockedDaily: stats.totalBlockedDaily,
 		minuteMapSize: rateLimits.size,
 		dailyMapSize: dailyLimits.size,
-		config: { maxRpm: MAX_RPM, maxRpd: MAX_RPD, maxMapSize: MAX_MAP_SIZE }
+		config: { maxRpm: MAX_RPM, maxRpd: MAX_RPD }
 	};
 }
 
