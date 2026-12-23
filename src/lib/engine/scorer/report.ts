@@ -3,10 +3,17 @@
  * Builds a clean formal one-page A4 report using jsPDF directly.
  * Numbered sections, proper data tables, professional typography.
  */
-import { scoresStore } from '$stores/scores.svelte';
-import { authStore } from '$stores/auth.svelte';
 import { classifyScore } from './classification';
-import type { Suggestion, StructuredSuggestion } from './types';
+import type { ScoreResult, Suggestion, StructuredSuggestion } from './types';
+
+// passed in: importing the stores renames this chunk on every release, which breaks export in open tabs
+interface ReportScan {
+	results: ScoreResult[];
+	averageScore: number;
+	passingCount: number;
+	mode: 'general' | 'targeted';
+	scannedAt: number | null;
+}
 
 function isStructured(s: Suggestion): s is StructuredSuggestion {
 	return typeof s === 'object' && 'summary' in s;
@@ -24,10 +31,10 @@ function getImpactLabel(s: Suggestion, i: number): string {
 	return 'LOW';
 }
 
-function getTopSuggestions(max: number): Suggestion[] {
+function getTopSuggestions(results: ScoreResult[], max: number): Suggestion[] {
 	const seen = new Set<string>();
 	const out: Suggestion[] = [];
-	for (const r of scoresStore.results) {
+	for (const r of results) {
 		for (const s of r.suggestions) {
 			const key = isStructured(s) ? s.summary : s;
 			if (!seen.has(key)) {
@@ -40,10 +47,10 @@ function getTopSuggestions(max: number): Suggestion[] {
 }
 
 /** aggregate keyword stats across all platform results */
-function getKeywordStats() {
+function getKeywordStats(results: ScoreResult[]) {
 	const matchedCounts = new Map<string, number>();
 	const missingCounts = new Map<string, number>();
-	for (const r of scoresStore.results) {
+	for (const r of results) {
 		for (const kw of r.breakdown.keywordMatch.matched) {
 			matchedCounts.set(kw, (matchedCounts.get(kw) ?? 0) + 1);
 		}
@@ -82,7 +89,7 @@ function sc(s: number) {
 	return P.red;
 }
 
-export async function generatePDF() {
+export async function generatePDF(scan: ReportScan, displayName: string) {
 	const { jsPDF } = await import('jspdf');
 	const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 	const W = 210;
@@ -96,15 +103,17 @@ export async function generatePDF() {
 	// reset character spacing to prevent stretched text
 	doc.setCharSpace(0);
 
-	const avgScore = scoresStore.averageScore;
-	const passCount = scoresStore.passingCount;
-	const results = scoresStore.results;
-	const mode = scoresStore.mode;
-	const userName =
-		authStore.user?.displayName ?? authStore.user?.email?.split('@')[0] ?? 'Anonymous';
+	const avgScore = scan.averageScore;
+	const passCount = scan.passingCount;
+	const results = scan.results;
+	const mode = scan.mode;
+	// the built-in pdf fonts only cover windows-1252, anything else prints as garbage
+	const printable = /^[ -~\u00a0-ÿ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]+$/;
+	const plain = displayName.normalize('NFD').replace(/\p{M}/gu, '');
+	const userName = [displayName, plain].find((n) => printable.test(n)) ?? 'Anonymous';
 	const grade = classifyScore(avgScore);
-	const suggestions = getTopSuggestions(5);
-	const kwStats = getKeywordStats();
+	const suggestions = getTopSuggestions(results, 5);
+	const kwStats = getKeywordStats(results);
 
 	// ---- helpers ----
 	function hex(h: string): [number, number, number] {
@@ -184,7 +193,7 @@ export async function generatePDF() {
 	doc.setFont('helvetica', 'normal');
 	doc.setFontSize(10.5);
 	tc(P.dark);
-	const dateStr = new Date().toLocaleDateString('en-US', {
+	const dateStr = new Date(scan.scannedAt ?? Date.now()).toLocaleDateString('en-US', {
 		year: 'numeric',
 		month: 'long',
 		day: 'numeric'
@@ -512,5 +521,5 @@ export async function generatePDF() {
 	const fileDate = new Date()
 		.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 		.replace(',', '');
-	doc.save(`${authStore.displayName || 'Resume'} - ATS Screening Report - ${fileDate}.pdf`);
+	doc.save(`${displayName || 'Resume'} - ATS Screening Report - ${fileDate}.pdf`);
 }

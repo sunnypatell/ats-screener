@@ -76,7 +76,11 @@
 			<!-- matched keywords -->
 			{#if allMatched.length > 0}
 				<div class="keyword-section">
-					<button class="section-toggle" onclick={() => (matchedExpanded = !matchedExpanded)}>
+					<button
+						class="section-toggle"
+						aria-expanded={matchedExpanded}
+						onclick={() => (matchedExpanded = !matchedExpanded)}
+					>
 						<div class="section-label">
 							<svg
 								width="14"
@@ -122,7 +126,11 @@
 			<!-- missing keywords -->
 			{#if allMissing.length > 0}
 				<div class="keyword-section">
-					<button class="section-toggle" onclick={() => (missingExpanded = !missingExpanded)}>
+					<button
+						class="section-toggle"
+						aria-expanded={missingExpanded}
+						onclick={() => (missingExpanded = !missingExpanded)}
+					>
 						<div class="section-label">
 							<svg
 								width="14"

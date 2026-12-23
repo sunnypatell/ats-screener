@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { scoresStore } from '$stores/scores.svelte';
+	import { authStore } from '$stores/auth.svelte';
 	import ScoreCard from './ScoreCard.svelte';
 	import ScoreBreakdown from './ScoreBreakdown.svelte';
 	import KeywordAnalysis from './KeywordAnalysis.svelte';
 	import WeakestAreas from './WeakestAreas.svelte';
 	import ResumeStats from './ResumeStats.svelte';
 	import ShareBadge from './ShareBadge.svelte';
-	import { generatePDF } from '$engine/scorer/report';
 	import { getScoreColor, getScoreLabel } from '$engine/scorer/classification';
 	import { computeScanComparison } from '$engine/scorer/comparison';
 	import { pickQuickWins } from '$engine/scorer/quick-wins';
@@ -75,7 +75,8 @@
 		if (isExporting) return;
 		isExporting = true;
 		try {
-			await generatePDF();
+			const { generatePDF } = await import('$engine/scorer/report');
+			await generatePDF(scoresStore, authStore.displayName);
 		} catch (err) {
 			logger.error('export.pdf_failed', {
 				error: err instanceof Error ? err.message : String(err)
@@ -128,6 +129,7 @@
 	let now = $state(Date.now());
 	$effect(() => {
 		if (!scoresStore.llmFallback || scoresStore.llmRetryAtMs === null) return;
+		now = Date.now();
 		const id = setInterval(() => {
 			now = Date.now();
 		}, 1000);
@@ -153,6 +155,16 @@
 		previousScan && scoresStore.hasResults
 			? computeScanComparison(scoresStore.results, previousScan.results)
 			: null
+	);
+	// the model can repeat or omit a platform name, and a duplicate each key throws
+	const platformRows = $derived(
+		scoresStore.results.map((result, i, all) => ({
+			key:
+				all.findIndex((r) => r.system === result.system) === i
+					? result.system
+					: `${result.system}#${i}`,
+			result
+		}))
 	);
 	// fast lookup so each ScoreCard can render its own delta in the grid
 	const previousByPlatform = $derived(
@@ -479,6 +491,7 @@
 				<button
 					class="toggle-btn"
 					class:active={activeView === 'cards'}
+					aria-pressed={activeView === 'cards'}
 					onclick={() => (activeView = 'cards')}
 				>
 					<svg
@@ -499,6 +512,7 @@
 				<button
 					class="toggle-btn"
 					class:active={activeView === 'detailed'}
+					aria-pressed={activeView === 'detailed'}
 					onclick={() => (activeView = 'detailed')}
 				>
 					<svg
@@ -583,14 +597,14 @@
 		<!-- card view: 6 ATS score cards in a grid -->
 		{#if activeView === 'cards'}
 			<div class="scores-grid">
-				{#each scoresStore.results as result (result.system)}
+				{#each platformRows as { key, result } (key)}
 					<ScoreCard {result} previousScore={previousByPlatform.get(result.system)} />
 				{/each}
 			</div>
 		{:else}
 			<!-- detailed view: expandable breakdown per system -->
 			<div class="breakdowns-list">
-				{#each scoresStore.results as result (result.system)}
+				{#each platformRows as { key, result } (key)}
 					<ScoreBreakdown {result} />
 				{/each}
 			</div>
@@ -652,6 +666,7 @@
 							aria-expanded={expandedSuggestion === i}
 							onclick={() => toggleSuggestion(i)}
 							onkeydown={(e) => {
+								if (e.target !== e.currentTarget) return;
 								if (e.key === 'Enter' || e.key === ' ') {
 									e.preventDefault();
 									toggleSuggestion(i);
