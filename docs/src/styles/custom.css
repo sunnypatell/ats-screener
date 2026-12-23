@@ -152,4 +152,6 @@ table th {
 /* make math blocks visually distinct */
 .katex-display {
 	padding: 1rem 0;
+	overflow-x: auto;
+	overflow-y: hidden;
 }

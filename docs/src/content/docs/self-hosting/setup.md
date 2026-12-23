@@ -3,13 +3,13 @@ title: Setup Guide
 description: How to run your own instance of ATS Screener.
 ---
 
-ATS Screener can be self-hosted for free. You'll need at least one LLM API key.
+ATS Screener can be self-hosted for free. You'll need at least one LLM provider: a free API key or a local Ollama.
 
 ## Prerequisites
 
-- **Node.js** 22.13+ or 24 ([Node 20 reached end-of-life on 2026-04-30](https://github.com/nodejs/release#end-of-life-releases); Node 26 waits on `@sveltejs/adapter-vercel`, which refuses to build on it)
+- **Node.js** 22.13+ or 24 ([Node 20 reached end-of-life on 2026-04-30](https://github.com/nodejs/release#end-of-life-releases); Node 26 is not supported yet, `pnpm install` refuses it)
 - **pnpm** 10+ (package manager)
-- A free API key from [Google AI Studio](https://aistudio.google.com/apikey) (required for Gemini 3.5 Flash Lite)
+- A free API key from [Google AI Studio](https://aistudio.google.com/apikey) (recommended), or a [local Ollama](/docs/self-hosting/configuration/#running-locally-with-ollama)
 
 ## Installation
 
@@ -40,7 +40,7 @@ cp .env.example .env
 3. Add to `.env`: `GROQ_API_KEY=your_key_here`
 
 :::tip
-You need the **Google AI API key** to run the app. It enables two Gemini legs (3.5 Flash Lite, then 3.1 Flash Lite), which draw on separate per-model quotas. Adding a **Groq API key** is strongly recommended as a cross-vendor fallback (GPT-OSS 120B) so a Google-wide outage still scores.
+The **Google AI API key** is the recommended starting point. It enables two Gemini legs (3.5 Flash Lite, then 3.1 Flash Lite), which draw on separate per-model quotas. Adding a **Groq API key** is strongly recommended as a cross-vendor fallback (GPT-OSS 120B) so a Google-wide outage still scores.
 :::
 
 ## Run Locally

@@ -8,11 +8,11 @@ ATS Screener combines client-side document parsing with AI-powered analysis to s
 ## Architecture
 
 ```
-Browser                          Server (Edge Functions)
+Browser                          Server (Node Functions)
 ┌─────────────────────┐          ┌──────────────────────┐
 │ 1. Upload PDF/DOCX  │          │                      │
-│ 2. Parse in Worker   │──text──▶│ 3. Gemini AI scores  │
-│ 4. Display results  │◀─JSON───│    from 6 platforms   │
+│ 2. Parse in browser │───text──▶│ 3. Gemini AI scores  │
+│ 4. Display results  │◀──JSON───│    from 6 platforms  │
 └─────────────────────┘          └──────────────────────┘
 ```
 
@@ -51,9 +51,9 @@ The AI returns structured JSON with per-platform scores, breakdowns, keyword ana
 
 What happens to your data at each step:
 
-1. **Files stay local.** PDF/DOCX parsing happens entirely in your browser's Web Worker. The original file is never uploaded.
-2. **Only text is transmitted, without your contact details.** The extracted text (not the original file) is sent for AI analysis, with your name, email, phone number and links replaced by placeholders first. Scoring runs on free tiers (Google Gemini, then Groq), and Google's free tier may use what it receives to improve its products. See the [privacy notice](/docs/legal/privacy/) for the full picture.
-3. **Scan history is stored in Firebase.** Your scores and scan metadata are saved to your account in Firestore so you can track progress over time. Only you can access your own data.
+1. **Files stay local.** PDF/DOCX parsing happens entirely in your browser. The original file is never uploaded.
+2. **Only text is transmitted, minus the contact details we can recognise.** The extracted text (not the original file) is sent for AI analysis. Emails, phone numbers, links that start with `http` or `www`, and the name at the top of your resume are replaced by placeholders first. Street addresses, phone numbers from outside North America without a leading `+`, the names of your references, bare domains such as `janedoe.dev` and unusual layouts can still get through. Scoring runs on free tiers (Google Gemini, then Groq), and Google's free tier may use what it receives to improve its products. See the [privacy notice](/docs/legal/privacy/) for the full picture.
+3. **Scan history is stored in Firebase.** Your scores, the AI feedback (which can quote short passages of your resume) and scan metadata are saved to your account in Firestore so you can track progress over time. Other users can't see it. The author keeps a short log entry per scan (account, file name, scores), see the [privacy notice](/docs/legal/privacy/).
 4. **Free account required.** Sign in with Google or email/password to use the scanner. This enables scan history and prevents abuse.
 5. **Open source.** You can verify all of the above by reading the [source code](https://github.com/sunnypatell/ats-screener).
 
@@ -62,5 +62,5 @@ The live instance is hosted by [Sunny Patel](https://sunnypatel.net) using free-
 :::
 
 :::note
-The `_provider` and `_fallback` fields in API responses tell you which provider handled your request.
+The `_provider` field in API responses tells you which provider handled your request.
 :::

@@ -1,11 +1,11 @@
 ---
 title: Privacy and Data Handling
 description: How ATS Screener collects, uses, retains, and protects your data. A non-commercial student portfolio project run from Ontario, Canada, open to users worldwide.
-lastUpdated: 2026-10-28
+lastUpdated: 2026-12-23
 ---
 
 :::note
-Plain language. No legalese. The author is not a lawyer. Last updated 2026-10-28.
+Plain language. No legalese. The author is not a lawyer. Last updated 2026-12-23.
 :::
 
 ## What this is (and what it is not)
@@ -60,6 +60,7 @@ Whether or not a given law strictly applies, we operate as if a baseline of good
 
 - Numeric scores per ATS profile.
 - Lists of matched and missing keywords derived from your resume.
+- The full AI feedback for each platform: suggestions, highlights and notes. These can quote short passages of your resume.
 - The file name you uploaded.
 - The scan timestamp and mode (general or targeted).
 - A short snippet of the job description, up to 200 characters.
@@ -80,8 +81,8 @@ PDF and DOCX parsing happens entirely inside your browser. The binary file itsel
 When you run a scan, the extracted resume text (and, in targeted mode, the full job description text) is sent over TLS to one of our AI scoring providers via our serverless function. Three things to be honest about:
 
 1. **The text passes through our serverless function** on the way to the AI provider. We do not write it to durable storage. A short-lived in-memory cache (per region, max 200 entries, 24-hour TTL, never written to disk) deduplicates identical repeat requests so the provider is not called twice for the same prompt. That cache disappears whenever the serverless instance recycles, which is usually within minutes.
-2. **The AI providers receive your resume text, minus your contact details.** Before the text leaves our server, your name, email addresses, phone numbers and profile or website links are replaced with placeholders such as `[email]`. This also applies to anyone listed in a references section. The rest of the resume (work history, education, skills) is sent as written, because that is what gets scored.
-3. **The providers are free tiers, and that has a cost you should know about.** Scans go to Google's Gemini API first, then to Groq, then to a second Gemini model if the first two fail. Under Google's terms for its free tier, Google may use what it receives to improve its products and machine learning, and human reviewers may read it. Groq can keep inputs and outputs for up to 30 days by default, but this app's Groq account has zero data retention switched on, so Groq does not store the text it scores. Keeping the app free depends on these tiers, which is why contact details are stripped first. If that trade-off doesn't work for you, [self-host the app with a local model](/docs/self-hosting/configuration/#running-locally-with-ollama) and nothing leaves your machine.
+2. **The AI providers receive your resume text, minus the contact details we can recognise.** Before the text leaves our server, email addresses, phone numbers, LinkedIn and GitHub profile links, and links written with `http://`, `https://` or `www.` are replaced with placeholders such as `[email]`, also in a references section. Your own name is replaced when it is recognised at the top of the resume, including accented names and names with credentials. If a job title, city or employer follows your name on the same line and no email or profile address in the resume contains part of your name, your name can be sent as written. This is not perfect: street addresses, phone numbers from outside North America written without a leading `+`, the names of your references, bare domains such as `janedoe.dev`, and names or details in an unusual layout can still get through. The rest of the resume (work history, education, skills) is sent as written, because that is what gets scored.
+3. **The providers are free tiers, and that has a cost you should know about.** Scans go to Google's Gemini API first, then to Groq, then to a second Gemini model if the first two fail. Under Google's terms for its free tier, Google may use what it receives to improve its products and machine learning, and human reviewers may read it. Groq can keep inputs and outputs for up to 30 days by default, but this app's Groq account has zero data retention switched on, so Groq does not store the text it scores. Keeping the app free depends on these tiers, which is why we strip the contact details we can recognise first. If that trade-off doesn't work for you, [self-host the app with a local model](/docs/self-hosting/configuration/#running-locally-with-ollama) and nothing leaves your machine.
 
 The full prompt and the raw provider response are not retained on our servers as durable data.
 
@@ -89,7 +90,7 @@ The full prompt and the raw provider response are not retained on our servers as
 
 - We do not sell your data, full stop.
 - We do not run third-party advertising trackers, marketing pixels, or session-replay tools.
-- We do not store the full text of your resume or the full text of your job description as durable data. We do save the numeric scores and the matched / missing keyword lists derived from them, plus a short JD snippet (up to 200 characters), to your scan history.
+- We do not store the full text of your resume or the full text of your job description as durable data. We do save the scan results (scores, keyword lists and the AI feedback, which can quote short passages of your resume), plus a short JD snippet (up to 200 characters), to your scan history.
 - We do not store the binary contents of your uploaded PDF or DOCX file.
 - We do not share your scan results with employers or recruiters.
 
@@ -103,7 +104,7 @@ Account info and scan history are stored in a managed cloud database operated by
 - You can clear all of your scan history at any time from the History page in the app.
 - Account information persists until you ask us to delete your account.
 - Scan log entries are kept until you ask us to delete your account, at which point they are deleted with it.
-- Operational logs (request counts, error codes, response timings) are retained briefly by hosting infrastructure for diagnostics and rotate out automatically.
+- Operational logs (request counts, error codes, response timings, browser security reports with the page url and, for a small sample of visits, page url, browser user agent, error messages and page-speed numbers) are retained briefly by hosting infrastructure for diagnostics and rotate out automatically.
 
 ## Your practical rights, regardless of jurisdiction
 
@@ -116,7 +117,20 @@ If you live in a jurisdiction with a data-protection authority (Canada's [Office
 
 ## Cookies and similar technologies
 
-The app uses only what is required for sign-in (the auth provider sets cookies and local storage to remember your session). We do not use cookies or local storage for behavioural tracking or advertising.
+Your browser keeps a few things for the app to work:
+
+- Your sign-in session, which the auth provider stores in cookies and browser storage.
+- Job descriptions you choose to save on the scanner page (up to 10, only in your browser). They stay there until you remove them or clear this site's data, also after you sign out, and only your account sees them in the app.
+- Your docs theme and sidebar state.
+- A cached copy of the app's own files and the pages you visited, for speed and offline use.
+
+We do not use cookies or browser storage for behavioural tracking or advertising.
+
+To limit abuse, the server keeps the IP address a scan came from in memory for up to a day. It is never written to disk or linked to your account.
+
+The landing page reads the public user count from Google's Firestore. On phones and in Safari, every app page also loads Google's sign-in code (from `apis.google.com`, `googleapis.com` and our `firebaseapp.com` address), even if you never sign in. If you sign in with Google, your profile picture loads from Google too. Google sees your IP address when your browser requests these.
+
+The app serves its own fonts. These documentation pages load their fonts, and the math styles on two scoring pages, from the jsDelivr CDN, which sees your IP address when your browser requests them.
 
 ## Children
 

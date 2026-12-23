@@ -7,6 +7,8 @@ Each ATS platform has different filtering behaviors. Some auto-reject low scores
 
 ## Threshold Table
 
+These are the thresholds used by AI scoring, the normal path. When AI scoring is unavailable, the rule-based fallback uses 65 for Taleo and 55 for Greenhouse; the rest are the same.
+
 | Platform           | Pass Threshold | Auto-Reject? | Rationale                                                              |
 | ------------------ | -------------- | ------------ | ---------------------------------------------------------------------- |
 | **Taleo**          | 75             | Yes          | Strictest auto-scorer. Visible Req Rank %. Disqualification questions. |

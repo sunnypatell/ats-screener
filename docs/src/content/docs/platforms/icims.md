@@ -29,13 +29,16 @@ iCIMS uses one of the most advanced parsing engines available:
 
 iCIMS balances keywords with experience quality:
 
-| Dimension            | Weight | Why                              |
-| -------------------- | ------ | -------------------------------- |
-| Formatting           | 10%    | ALEX parser handles most formats |
-| Keyword Match        | 30%    | Semantic matching is lenient     |
-| Section Completeness | 15%    | Standard sections expected       |
-| Experience Relevance | 30%    | Role Fit AI heavily weighs this  |
-| Education            | 15%    | Degree matching with NLP         |
+| Dimension            | Weight | Why                                      |
+| -------------------- | ------ | ---------------------------------------- |
+| Formatting           | 15%    | ALEX parser handles most formats         |
+| Keyword Match        | 30%    | Semantic matching is lenient             |
+| Section Completeness | 15%    | Standard sections expected               |
+| Experience Relevance | 20%    | Role Fit AI heavily weighs this          |
+| Education            | 10%    | Degree matching with NLP                 |
+| Quantification       | 10%    | Share of bullets with measurable results |
+
+These are the weights of the rule-based fallback engine. AI scoring weighs the same areas without fixed percentages. See [Scoring Methodology](/docs/scoring/methodology/).
 
 ## Tips for iCIMS
 

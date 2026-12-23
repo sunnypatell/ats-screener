@@ -30,13 +30,16 @@ Lever's parser is relatively capable:
 
 Since Lever relies on search rather than scoring, our simulation reflects searchability and content quality:
 
-| Dimension            | Weight | Why                                |
-| -------------------- | ------ | ---------------------------------- |
-| Formatting           | 15%    | Parser is capable but not perfect  |
-| Keyword Match        | 25%    | Stemming helps, but search-driven  |
-| Section Completeness | 15%    | Helps recruiter scanning           |
-| Experience Relevance | 30%    | Quality matters for search results |
-| Education            | 15%    | Searchable field                   |
+| Dimension            | Weight | Why                                      |
+| -------------------- | ------ | ---------------------------------------- |
+| Formatting           | 8%     | Lenient parser                           |
+| Keyword Match        | 22%    | Stemming helps, but search-driven        |
+| Section Completeness | 10%    | Helps recruiter scanning                 |
+| Experience Relevance | 30%    | Quality matters for search results       |
+| Education            | 10%    | Searchable field                         |
+| Quantification       | 20%    | Share of bullets with measurable results |
+
+These are the weights of the rule-based fallback engine. AI scoring weighs the same areas without fixed percentages. See [Scoring Methodology](/docs/scoring/methodology/).
 
 ## Tips for Lever
 

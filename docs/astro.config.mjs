@@ -1,8 +1,27 @@
 // @ts-check
+import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+
+// vercel clones 10 commits deep, which dates every older page to the oldest one
+if (process.env.VERCEL) {
+	try {
+		execFileSync(
+			'git',
+			[
+				'fetch',
+				'--unshallow',
+				'--filter=blob:none',
+				'https://github.com/sunnypatell/ats-screener.git'
+			],
+			{ stdio: 'ignore', timeout: 30_000 }
+		);
+	} catch {
+		// dates stay approximate
+	}
+}
 
 // https://astro.build/config
 export default defineConfig({
@@ -42,8 +61,8 @@ export default defineConfig({
 				{
 					tag: 'link',
 					attrs: {
-						rel: 'stylesheet',
-						href: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css',
+						rel: 'preconnect',
+						href: 'https://cdn.jsdelivr.net',
 						crossorigin: 'anonymous'
 					}
 				},

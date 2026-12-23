@@ -3,39 +3,53 @@ title: Error Handling
 description: API error codes, meanings, and how to handle them.
 ---
 
-All errors return JSON with a descriptive message.
+Errors from `/api/analyze` return JSON with a descriptive message, apart from the `403`.
 
 ## Error Codes
 
 | Status | Code                | Meaning                                                                                                |
 | ------ | ------------------- | ------------------------------------------------------------------------------------------------------ |
 | `400`  | Bad Request         | Invalid JSON body, wrong Content-Type, missing required fields, input too long, or mode not recognized |
+| `401`  | Unauthorized        | Active Directory mode only: the request has no valid session                                           |
+| `403`  | Forbidden           | Form or plain-text Content-Type sent from outside the site. The body is plain text                     |
 | `429`  | Too Many Requests   | Rate limit exceeded                                                                                    |
-| `502`  | Bad Gateway         | LLM returned a response that couldn't be parsed as valid JSON                                          |
-| `503`  | Service Unavailable | All LLM providers failed or no API keys configured                                                     |
+| `503`  | Service Unavailable | All LLM providers failed, or no provider is configured                                                 |
 
 ## Error Response Format
 
+A `400` carries its text in `message`:
+
 ```json
 {
-	"error": "Human-readable error description",
-	"fallback": false
+	"message": "Human-readable error description"
 }
 ```
 
-The `fallback` field indicates whether the system attempted to use fallback providers before failing.
+A `401`, `429` or `503` carries it in `error`:
+
+```json
+{
+	"error": "Human-readable error description"
+}
+```
+
+A `503` also has `"fallback": true`, which tells the client to score locally with the rule-based engine instead. A `429` also has `retryAfter`, in seconds.
+
+:::note
+Send `Accept: application/json`. A `400` is returned as an HTML page when the request has no `Accept` header or prefers `text/html`.
+:::
 
 ## Common Errors
 
-### 400: Missing or Invalid Content-Type
+### 400 or 403: Missing or Invalid Content-Type
 
-The request must include `Content-Type: application/json`.
+The request must include `Content-Type: application/json`. If you leave it out, `curl -d` and `fetch` label the body as a form or as plain text, and a production build refuses that with `403` and the text `Cross-site POST form submissions are forbidden`. Any other type gets a `400`.
 
 ### 400: Missing resumeText
 
 ```json
 {
-	"error": "resumeText is required"
+	"message": "resumeText is required"
 }
 ```
 
@@ -45,44 +59,44 @@ The request must include `Content-Type: application/json`.
 
 ```json
 {
-	"error": "resumeText exceeds maximum length of 50,000 characters"
+	"message": "resumeText exceeds maximum length of 50,000 characters"
 }
 ```
 
 Resume text is capped at 50,000 characters and job descriptions at 20,000. If you're hitting this limit, trim whitespace or reduce content.
 
+### 401: Not Signed In
+
+```json
+{
+	"error": "authentication required"
+}
+```
+
+Only on self-hosted instances with [Active Directory](/docs/self-hosting/active-directory/) sign-in. The API needs the same session cookie as the scanner page.
+
 ### 429: Rate Limited
 
 ```json
 {
-	"error": "rate limit exceeded. try again in 60 seconds."
+	"error": "rate limit exceeded: too many requests this minute. retry after 60s.",
+	"retryAfter": 60
 }
 ```
 
-**Fix:** Wait and retry with exponential backoff.
-
-### 502: Parse Failure
-
-```json
-{
-	"error": "Failed to parse LLM response as JSON",
-	"fallback": true
-}
-```
-
-This means the AI returned malformed output. The system already tried fallback providers. Usually a transient issue.
-
-**Fix:** Retry the request. If persistent, the LLM prompt may need adjustment for your specific resume format.
+**Fix:** Wait for the number of seconds in `Retry-After`, then retry. See [Rate Limits](/docs/api/rate-limits/).
 
 ### 503: All Providers Down
 
 ```json
 {
-	"error": "All LLM providers failed",
+	"error": "all LLM providers failed",
 	"fallback": true
 }
 ```
 
-All configured LLM providers either failed or hit their daily quotas.
+Every configured provider failed, hit its quota or returned something that isn't valid JSON. The route tries the next provider on each of these before it gives up.
 
-**Fix:** Wait for quota reset (usually midnight UTC) or self-host with your own API keys.
+**Fix:** Retry later (Gemini's daily quotas reset at midnight Pacific time; Groq limits are mostly per minute) or self-host with your own API keys.
+
+If no provider is set up at all, the text is `no LLM providers configured`. See [Configuration](/docs/self-hosting/configuration/).

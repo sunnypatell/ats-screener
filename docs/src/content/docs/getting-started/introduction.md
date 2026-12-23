@@ -53,7 +53,7 @@ This mode answers: _"For this specific job, would I pass the initial screening f
 
 Built with performance and privacy in mind:
 
-- **SvelteKit 5** with Svelte 5 runes for the frontend
+- **SvelteKit 2, Svelte 5** (with runes) for the frontend
 - **pdfjs-dist** (Web Worker) for client-side PDF parsing
 - **mammoth** for client-side DOCX parsing
 - **Gemini 3.5 Flash Lite** (primary), with **GPT-OSS 120B** via Groq and **Gemini 3.1 Flash Lite** as fallbacks, for AI-powered analysis
@@ -67,5 +67,5 @@ If you find this tool useful and want to help keep it running, consider [buying 
 :::
 
 :::note
-Your resume file never leaves your browser. Only the extracted text is sent to the AI for scoring, with your contact details replaced by placeholders first. See the [privacy section](/docs/getting-started/how-it-works/#privacy) for details.
+Your resume file never leaves your browser. Only the extracted text is sent to the AI for scoring, with the contact details it recognises replaced by placeholders first. See the [privacy section](/docs/getting-started/how-it-works/#privacy) for details.
 :::

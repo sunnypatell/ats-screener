@@ -30,13 +30,16 @@ Based on publicly documented behavior, Taleo's base keyword matching is strict:
 
 In our simulation, Taleo weights keywords more heavily than other platforms:
 
-| Dimension            | Weight | Why                             |
-| -------------------- | ------ | ------------------------------- |
-| Formatting           | 10%    | Parser is basic but functional  |
-| Keyword Match        | 40%    | The primary sorting mechanism   |
-| Section Completeness | 10%    | Less important than keywords    |
-| Experience Relevance | 25%    | Years and relevance matter      |
-| Education            | 15%    | Often used as a knockout filter |
+| Dimension            | Weight | Why                                      |
+| -------------------- | ------ | ---------------------------------------- |
+| Formatting           | 20%    | Rigid parser                             |
+| Keyword Match        | 35%    | The primary sorting mechanism            |
+| Section Completeness | 15%    | Less important than keywords             |
+| Experience Relevance | 15%    | Years and relevance matter               |
+| Education            | 10%    | Often used as a knockout filter          |
+| Quantification       | 5%     | Share of bullets with measurable results |
+
+These are the weights of the rule-based fallback engine. AI scoring weighs the same areas without fixed percentages. See [Scoring Methodology](/docs/scoring/methodology/).
 
 ## Tips for Taleo
 
