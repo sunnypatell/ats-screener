@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { enhance } from '$app/forms';
+	import { onMount } from 'svelte';
+	import { getFirebase } from '$lib/firebase';
 	import { authStore } from '$stores/auth.svelte';
 	import SeoHead from '$components/seo/SeoHead.svelte';
 	import type { PageData, ActionData } from './$types';
@@ -23,6 +25,11 @@
 	let resetSent = $state(false);
 	let signupDone = $state(false);
 	let submitting = $state(false);
+
+	// a new account writes to firestore right after sign-up, so have the sdk ready
+	onMount(() => {
+		if (data.authMode === 'firebase') void getFirebase().catch(() => {});
+	});
 
 	// redirect if already logged in OR if auth is disabled (self-host:
 	// firebase not configured, so there's no sign-in to do). either way the
@@ -96,7 +103,7 @@
 	description="Sign in to ATS Screener to scan your resume across 6 real ATS platforms and track your score history."
 />
 
-<div class="login-page">
+<main class="login-page">
 	<div class="login-card">
 		{#if data.authMode === 'ldap'}
 			<!-- active directory / ldap sign-in (self-host). posts to the
@@ -107,7 +114,7 @@
 			</div>
 
 			{#if form?.message}
-				<div class="error-banner">{form.message}</div>
+				<div class="error-banner" role="alert">{form.message}</div>
 			{/if}
 
 			<form
@@ -181,14 +188,16 @@
 			</div>
 
 			{#if authStore.error}
-				<div class="error-banner">{authStore.error}</div>
+				<div class="error-banner" role="alert">{authStore.error}</div>
 			{/if}
 
 			{#if showReset}
 				<!-- password reset form -->
 				<div class="form-body">
 					{#if resetSent}
-						<div class="success-banner">Password reset email sent! Check your inbox.</div>
+						<div class="success-banner" role="status">
+							Password reset email sent! Check your inbox.
+						</div>
 						<p class="spam-hint">Don't see it? Check your spam or junk folder.</p>
 						<button
 							class="link-btn"
@@ -212,6 +221,7 @@
 								<input
 									type="email"
 									bind:value={resetEmail}
+									autocomplete="email"
 									placeholder="you@example.com"
 									required
 									class="field-input"
@@ -235,7 +245,7 @@
 			{:else if signupDone}
 				<!-- signup success: verification email sent -->
 				<div class="form-body">
-					<div class="success-banner">
+					<div class="success-banner" role="status">
 						Account created! We sent a verification email to <strong>{email}</strong>.
 					</div>
 					<p class="spam-hint">Don't see it? Check your spam or junk folder.</p>
@@ -247,6 +257,7 @@
 					<button
 						class="mode-tab"
 						class:active={mode === 'signin'}
+						aria-pressed={mode === 'signin'}
 						onclick={() => {
 							mode = 'signin';
 							authStore.clearError();
@@ -257,6 +268,7 @@
 					<button
 						class="mode-tab"
 						class:active={mode === 'signup'}
+						aria-pressed={mode === 'signup'}
 						onclick={() => {
 							mode = 'signup';
 							authStore.clearError();
@@ -268,7 +280,7 @@
 
 				<!-- google sign-in -->
 				<button class="google-btn" onclick={handleGoogle} disabled={submitting}>
-					<svg width="18" height="18" viewBox="0 0 24 24">
+					<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
 						<path
 							d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
 							fill="#4285F4"
@@ -314,6 +326,7 @@
 						<input
 							type="email"
 							bind:value={email}
+							autocomplete="email"
 							placeholder="you@example.com"
 							required
 							class="field-input"
@@ -325,6 +338,7 @@
 						<input
 							type="password"
 							bind:value={password}
+							autocomplete={mode === 'signup' ? 'new-password' : 'current-password'}
 							placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
 							required
 							minlength={6}
@@ -356,7 +370,7 @@
 			{/if}
 		{/if}
 	</div>
-</div>
+</main>
 
 <style>
 	.login-page {

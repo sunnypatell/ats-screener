@@ -1,5 +1,5 @@
 // minimal core-web-vitals collector.
-// observes LCP and CLS via PerformanceObserver, samples at a low rate
+// observes LCP and CLS via PerformanceObserver on a sample of page loads
 // (default 5%), posts to /api/vitals once on first visibility-hidden
 // (the canonical "this session is ending" signal per the page lifecycle
 // model). uses navigator.sendBeacon when available so the request
@@ -12,7 +12,7 @@
 
 import { browser } from '$app/environment';
 import { env as publicEnv } from '$env/dynamic/public';
-import { parseSampleRate, shouldSample } from './sampling';
+import { parseSampleRate } from './sampling';
 
 const ENDPOINT = '/api/vitals';
 const SAMPLE_RATE = parseSampleRate(publicEnv.PUBLIC_VITALS_SAMPLE_RATE, 0.05);
@@ -31,6 +31,7 @@ interface VitalsState {
 
 let installed = false;
 let flushed = false;
+let landingUrl = '';
 const state: VitalsState = {};
 
 function flush(): void {
@@ -38,16 +39,10 @@ function flush(): void {
 	if (state.lcp === undefined && state.cls === undefined) return;
 	flushed = true;
 
-	// content-addressed seed bucketed at 100ms granularity for LCP so
-	// repeat visits with the same vitals from the same page do not all
-	// post (deterministic sampling per (url, lcp-bucket)).
-	const seed = `${window.location.pathname}|${Math.floor((state.lcp ?? 0) / 100)}`;
-	if (!shouldSample(seed, SAMPLE_RATE)) return;
-
 	const payload = {
 		lcp: state.lcp,
 		cls: state.cls,
-		url: window.location.href,
+		url: landingUrl,
 		ua: window.navigator.userAgent,
 		at: new Date().toISOString()
 	};
@@ -75,6 +70,9 @@ function flush(): void {
 export function installWebVitals(): void {
 	if (!browser || installed) return;
 	installed = true;
+	// once per page load, so the odds do not depend on the route or the lcp value
+	if (Math.random() >= SAMPLE_RATE) return;
+	landingUrl = window.location.href;
 
 	if (typeof PerformanceObserver === 'undefined') return;
 

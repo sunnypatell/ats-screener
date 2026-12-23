@@ -73,3 +73,38 @@ describe('getFirebase: rejects cleanly when not configured', () => {
 		await expect(getFirebase()).rejects.toThrow(/firebaseConfigured/);
 	});
 });
+
+describe('sdk loading', () => {
+	const fail = { firestore: false };
+	const getFirestore = vi.fn((_app: unknown, database: string) => {
+		if (fail.firestore) throw new TypeError('Failed to fetch dynamically imported module');
+		return { database };
+	});
+
+	beforeEach(() => {
+		fail.firestore = false;
+		vi.doMock('$env/dynamic/public', () => ({ env: { PUBLIC_FIREBASE_PROJECT_ID: 'p' } }));
+		vi.doMock('firebase/app', () => ({ getApps: () => [], initializeApp: () => ({}) }));
+		vi.doMock('firebase/auth', () => ({ getAuth: () => ({ kind: 'auth' }) }));
+		vi.doMock('firebase/firestore', () => ({ getFirestore }));
+	});
+
+	it('getFirebaseAuth resolves without touching firestore', async () => {
+		const { getFirebase, getFirebaseAuth } = await import('../../../src/lib/firebase');
+		const auth = await getFirebaseAuth();
+		expect(getFirestore).not.toHaveBeenCalled();
+		const both = await getFirebase();
+		expect(both.auth).toBe(auth);
+		expect(both.db).toEqual({ database: 'default' });
+	});
+
+	it('retries a failed load on the next call and memoizes a good one', async () => {
+		const { getFirebase, getFirebaseAuth } = await import('../../../src/lib/firebase');
+		fail.firestore = true;
+		await expect(getFirebase()).rejects.toThrow(/Failed to fetch/);
+		await expect(getFirebaseAuth()).resolves.toEqual({ kind: 'auth' });
+		fail.firestore = false;
+		const db = (await getFirebase()).db;
+		expect((await getFirebase()).db).toBe(db);
+	});
+});

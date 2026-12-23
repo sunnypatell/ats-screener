@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { djb2, parseSampleRate, shouldSample } from '$lib/sampling';
 
 describe('djb2', () => {
@@ -88,5 +88,72 @@ describe('parseSampleRate', () => {
 		expect(parseSampleRate('', 0.05)).toBe(0.05);
 		expect(parseSampleRate('abc', 0.05)).toBe(0.05);
 		expect(parseSampleRate('0', 0.05)).toBe(0);
+	});
+});
+
+// each report is a function invocation on a free tier, so volume has to stay bounded per page load
+describe('client reporters', () => {
+	const post = vi.fn(async (_url: string, _init: RequestInit) => new Response());
+	const listeners = new Map<string, (event: unknown) => void>();
+	const observers = new Map<string, (list: unknown) => void>();
+	const location = { href: 'http://localhost/' };
+
+	const pageLoad = async (roll: number) => {
+		vi.resetModules();
+		listeners.clear();
+		observers.clear();
+		location.href = 'http://localhost/';
+		vi.doMock('$app/environment', () => ({ browser: true }));
+		vi.doMock('$env/dynamic/public', () => ({ env: {} }));
+		vi.spyOn(Math, 'random').mockReturnValue(roll);
+		const addEventListener = (type: string, cb: (event: unknown) => void) =>
+			void listeners.set(type, cb);
+		vi.stubGlobal('window', { addEventListener, location, navigator: { userAgent: 'ua' } });
+		vi.stubGlobal('document', { addEventListener, visibilityState: 'visible' });
+		vi.stubGlobal('navigator', {});
+		vi.stubGlobal('fetch', post);
+		vi.stubGlobal(
+			'PerformanceObserver',
+			class {
+				constructor(private cb: (list: unknown) => void) {}
+				observe({ type }: { type: string }) {
+					observers.set(type, this.cb);
+				}
+			}
+		);
+		(await import('$lib/error-reporter')).installErrorReporter();
+		(await import('$lib/web-vitals')).installWebVitals();
+	};
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('leave 95% of page loads alone', async () => {
+		await pageLoad(0.05);
+		expect(listeners.size + observers.size).toBe(0);
+	});
+
+	it('send a looping error once and stop at 10 distinct ones', async () => {
+		await pageLoad(0.049);
+		const raise = (message: string) => listeners.get('error')!({ message });
+		for (let i = 0; i < 100; i++) raise('loop');
+		expect(post).toHaveBeenCalledTimes(1);
+		for (let i = 0; i < 100; i++) raise(`distinct ${i}`);
+		expect(post).toHaveBeenCalledTimes(10);
+	});
+
+	it('send one vitals report, for the page that was loaded', async () => {
+		await pageLoad(0.049);
+		observers.get('largest-contentful-paint')!({ getEntries: () => [{ startTime: 1800 }] });
+		location.href = 'http://localhost/scanner';
+		listeners.get('pagehide')!({});
+		listeners.get('pagehide')!({});
+		expect(post).toHaveBeenCalledTimes(1);
+		expect(JSON.parse(String(post.mock.calls[0][1].body))).toMatchObject({
+			lcp: 1800,
+			url: 'http://localhost/'
+		});
 	});
 });
