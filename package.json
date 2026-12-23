@@ -68,7 +68,8 @@
 		},
 		"ignoredBuiltDependencies": [
 			"@firebase/util",
-			"core-js"
+			"core-js",
+			"protobufjs"
 		]
 	},
 	"optionalDependencies": {
