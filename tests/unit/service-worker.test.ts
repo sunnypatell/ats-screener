@@ -6,10 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // fake events, so these fail on behaviour and not on wording
 vi.mock('$service-worker', () => ({
 	version: 'v2',
-	build: ['/_app/immutable/app.js'],
+	build: [
+		'/_app/immutable/app.js',
+		'/_app/immutable/assets/geist-latin.abc.woff2',
+		'/_app/immutable/assets/geist-mono-latin.abc.woff2',
+		'/_app/immutable/assets/geist-latin-ext.abc.woff2',
+		'/_app/immutable/assets/geist-mono-cyrillic.abc.woff2'
+	],
 	files: [
 		'/favicon.svg',
 		'/og-image.png',
+		'/thinking-bitmoji.webp',
 		'/docs/index.html',
 		'/docs/_astro/main.abc.css',
 		'/docs/pagefind/pagefind.js',
@@ -59,11 +66,13 @@ function request(url: string, method = 'GET'): Promise<Response> | undefined {
 }
 
 describe('service worker', () => {
-	it('precaches the app shell and search runtime, not the docs site', async () => {
+	it('precaches the app shell, latin fonts and search runtime, not the docs site', async () => {
 		await lifecycle('install');
 		expect(caches.open).toHaveBeenCalledWith('cache-v2');
 		expect(cache.addAll).toHaveBeenCalledWith([
 			'/_app/immutable/app.js',
+			'/_app/immutable/assets/geist-latin.abc.woff2',
+			'/_app/immutable/assets/geist-mono-latin.abc.woff2',
 			'/favicon.svg',
 			'/docs/pagefind/pagefind.js'
 		]);

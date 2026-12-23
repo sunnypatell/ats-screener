@@ -4,9 +4,7 @@
 // the firebase / google-auth origins are only needed when firebase auth is the
 // active mode. a self-hoster who runs without firebase (the ldap or anonymous
 // modes) gets a CSP with NO firebase references at all, so the directory-only
-// deployment never advertises or reports firebase hosts (closes #13). google
-// fonts stay in every mode because the Geist typeface loads from there
-// regardless of auth.
+// deployment never advertises or reports firebase hosts (closes #13).
 
 const FIREBASE_CONNECT_SRC = [
 	'https://*.googleapis.com',
@@ -32,8 +30,8 @@ export function buildContentSecurityPolicy(allowFirebase: boolean): string {
 	return [
 		"default-src 'self'",
 		`script-src ${scriptSrc.join(' ')}`,
-		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-		"font-src 'self' https://fonts.gstatic.com",
+		"style-src 'self' 'unsafe-inline'",
+		"font-src 'self'",
 		"img-src 'self' data: https:",
 		`connect-src ${connectSrc.join(' ')}`,
 		`frame-src ${frameSrc.join(' ')}`,

@@ -119,12 +119,8 @@ ${items}
 	return { xml, etag };
 }
 
-export const GET: RequestHandler = ({ url, request }) => {
+export const GET: RequestHandler = ({ url }) => {
 	const feed = buildFeed(url.origin);
-	const ifNoneMatch = request.headers.get('if-none-match');
-	if (ifNoneMatch && ifNoneMatch === feed.etag) {
-		return new Response(null, { status: 304, headers: { ETag: feed.etag } });
-	}
 	return new Response(feed.xml, {
 		headers: {
 			'Content-Type': 'application/rss+xml; charset=utf-8',

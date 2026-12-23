@@ -7,9 +7,10 @@ import { resolveAuthMode } from '$lib/server/auth/config';
 // to the whole client tree. in firebase/none mode `user` is null and the client
 // ignores it: firebase keeps using its client SDK, none stays anonymous. nothing
 // in the app is prerendered, so reading locals here introduces no build conflict.
-export const load: LayoutServerLoad = async ({ locals }) => {
-	return {
-		authMode: resolveAuthMode({ ...env, ...publicEnv }),
-		user: locals.user
-	};
+// outside ldap mode the cdn shares this html between visitors, so return nothing per-visitor there
+export const load: LayoutServerLoad = async ({ locals, url }) => {
+	const authMode = resolveAuthMode({ ...env, ...publicEnv });
+	// reading the path reruns this on every navigation, so a session that ended elsewhere is noticed
+	if (authMode === 'ldap') void url.pathname;
+	return { authMode, user: locals.user };
 };

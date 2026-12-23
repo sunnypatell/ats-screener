@@ -31,9 +31,18 @@ export default ts.config(
 			'no-console': ['warn', { allow: ['warn', 'error'] }],
 			'@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
 			'@typescript-eslint/no-explicit-any': 'warn',
-			// new in v3, warn until migrated: keys change dom reuse and resolve() changes routing
+			// new in v3, warn until migrated: keys change dom reuse
 			'svelte/require-each-key': 'warn',
-			'svelte/no-navigation-without-resolve': 'warn'
+			// resolve() only adds the base path, and the app has none
+			'svelte/no-navigation-without-resolve': 'off'
+		}
+	},
+	{
+		// cli output, and json parsing that falls through several attempts
+		files: ['scripts/**'],
+		rules: {
+			'no-console': 'off',
+			'no-empty': ['error', { allowEmptyCatch: true }]
 		}
 	},
 	{
@@ -47,8 +56,7 @@ export default ts.config(
 			'playwright-report/',
 			'test-results/',
 			'docs/',
-			'static/docs/',
-			'scripts/'
+			'static/docs/'
 		]
 	}
 );

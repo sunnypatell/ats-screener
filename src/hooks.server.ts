@@ -4,11 +4,7 @@ import { env as publicEnv } from '$env/dynamic/public';
 import { resolveAuthMode } from '$lib/server/auth/config';
 import { verifySession, SESSION_COOKIE } from '$lib/server/auth/session';
 import { buildContentSecurityPolicy } from '$lib/server/csp';
-// no node built-ins here - hooks.server.ts is bundled into BOTH node and edge
-// route functions, and edge bundling fails on fs/path/node:crypto. docs serving
-// (which used fs) lives in a node-runtime catchall route at /docs/[...slug].
-// the auth-session imports above stay edge-safe on purpose: config.ts is pure
-// string work and session.ts verifies the cookie with Web Crypto (not node:crypto).
+// kept free of node built-ins so it runs on any runtime (docs serving needs fs, so it is a route)
 
 // applied as defaults: routes that already set a header keep their value.
 // headers that are conditional (e.g. HSTS) are applied in applySecurityHeaders
@@ -23,10 +19,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 	// requests and only the bare origin to cross-origin, suppressing it entirely on
 	// downgrade (HTTPS -> HTTP). prevents leaking path/query details to third parties.
 	'Referrer-Policy': 'strict-origin-when-cross-origin',
-	// deny-list for browser APIs we never use. also opts out of FLoC (interest-cohort)
-	// and its replacement Topics API (browsing-topics) to block ad-tracking signals.
-	'Permissions-Policy':
-		'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=()',
+	// browser apis we never use. floc and topics are gone from browsers, naming them only logs a warning
+	'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 	// prevents MIME-type sniffing: browsers must respect the declared Content-Type.
 	// mitigates content-injection attacks where an attacker uploads a file the
 	// browser re-interprets as HTML or JS.
@@ -50,10 +44,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 	// so social platforms (LinkedIn, Twitter, Facebook) can fetch the og image.
 	// the hook skips headers already set by the route, so the og route wins.
 	'Cross-Origin-Resource-Policy': 'same-origin',
-	// tells browsers to respect our explicit <link rel="dns-prefetch"> hints
-	// (already in app.html for Firebase/Google hosts) rather than doing their
-	// own speculative prefetching. "on" = enable browser-level prefetching of
-	// subresources on this page, consistent with the explicit hints we already ship.
+	// browsers skip dns prefetching on https pages without it; +layout.svelte adds the explicit hints
 	'X-DNS-Prefetch-Control': 'on',
 	// disables Adobe Flash and PDF cross-domain policy file loading, which would
 	// allow third-party SWFs or PDFs to make cross-domain requests as if they
@@ -118,5 +109,19 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const csp = buildContentSecurityPolicy(mode === 'firebase');
 	const path = event.url.pathname;
 	const isHttps = event.url.protocol === 'https:';
-	return applySecurityHeaders(await resolve(event), path, isHttps, csp);
+	const response = await resolve(event, {
+		// kit's defaults plus the latin text font, which every page paints with
+		preload: ({ type, path }) =>
+			type === 'js' ||
+			type === 'css' ||
+			(type === 'font' && /\/geist-latin\.[^/]+\.woff2$/.test(path))
+	});
+	// outside ldap mode page html is the same for every visitor, so vercel's cdn may share it
+	if (mode !== 'ldap' && response.status === 200 && response.headers.has('x-sveltekit-page')) {
+		response.headers.set(
+			'Vercel-CDN-Cache-Control',
+			'public, max-age=86400, stale-while-revalidate=86400'
+		);
+	}
+	return applySecurityHeaders(response, path, isHttps, csp);
 };

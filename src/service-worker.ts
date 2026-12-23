@@ -2,8 +2,8 @@
 
 // service worker for the ats screener pwa.
 //
-// - precached on install, served cache-first: the hashed app chunks, the static files the app
-//   shell renders, and the pagefind runtime behind the navbar search.
+// - precached on install, served cache-first: the hashed app chunks, the latin fonts, the static
+//   files the app shell renders, and the pagefind runtime behind the navbar search.
 // - fingerprinted docs assets: cache-first, filled on first use.
 // - /api/* and cross-origin: never intercepted. a cached /api/analyze response would hand
 //   one visitor's score to the next.
@@ -18,7 +18,7 @@ declare const self: ServiceWorkerGlobalScope;
 const CACHE_NAME = `cache-${version}`;
 
 // static files the app shell itself renders, so they have to be there offline
-const SHELL_FILES = new Set(['/favicon.svg', '/manifest.webmanifest', '/thinking-bitmoji.png']);
+const SHELL_FILES = new Set(['/favicon.svg', '/manifest.webmanifest']);
 
 // what pagefind loads when the search modal opens. local, so the first search is instant
 const SEARCH_RUNTIME =
@@ -27,10 +27,13 @@ const SEARCH_RUNTIME =
 // astro and pagefind put a content hash in these names, so a cached copy is never stale
 const FINGERPRINTED = /^\/docs\/(_astro|pagefind\/fragment|pagefind\/index)\//;
 
+// a latin page never asks for the other subsets, so they load on demand
+const LATIN_FONT = /\/geist-(mono-)?latin\.[^/]+\.woff2$/;
+
 // `files` is all of static/, which includes the whole built docs site. precaching all of it
 // cost ~100 requests per install, mostly html copies no page ever requests at those urls
 const PRECACHE_URLS = new Set([
-	...build,
+	...build.filter((file) => !file.endsWith('.woff2') || LATIN_FONT.test(file)),
 	...files.filter((file) => SHELL_FILES.has(file) || SEARCH_RUNTIME.test(file))
 ]);
 

@@ -16,11 +16,7 @@ declare global {
 		}
 		// interface PageData {}
 		// interface PageState {}
-		interface Platform {
-			env?: {
-				GEMINI_API_KEY?: string;
-			};
-		}
+		// interface Platform {}
 	}
 
 	// inlined at build time via vite's `define` from package.json
