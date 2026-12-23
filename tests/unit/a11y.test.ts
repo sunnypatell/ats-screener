@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefersReducedMotion, scrollBehavior } from '../../src/lib/a11y';
 

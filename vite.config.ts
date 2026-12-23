@@ -41,11 +41,10 @@ export default defineConfig({
 	},
 	test: {
 		include: ['tests/unit/**/*.test.ts'],
-		environment: 'jsdom',
+		environment: 'node',
 		globals: true,
 		// vitest 4 stopped resetting vi.fn() mocks in restoreAllMocks, so call history leaks between tests
-		clearMocks: true,
-		setupFiles: ['tests/setup.ts']
+		clearMocks: true
 	},
 	worker: {
 		format: 'es'

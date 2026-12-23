@@ -85,7 +85,7 @@ Each profile is based on research into the platform's documented parsing and mat
 | **Auth**         | Firebase Authentication                                                       | Google + email/password sign-in. Free Spark plan.                                                                        |
 | **Storage**      | Cloud Firestore                                                               | Scan history per user. Free Spark plan.                                                                                  |
 | **Hosting**      | Vercel                                                                        | Free hobby tier. Node functions on Fluid Compute for the API.                                                            |
-| **Testing**      | Vitest + @testing-library/svelte                                              | Unit and integration coverage of the engine, API and stores.                                                             |
+| **Testing**      | Vitest                                                                        | Unit and integration coverage of the engine, API and stores.                                                             |
 
 **Total infrastructure cost: $0.** Everything runs on free tiers.
 

@@ -1,82 +1,106 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// structural invariant tests for src/service-worker.ts.
-//
-// a real service worker cannot run in jsdom (no ServiceWorkerGlobalScope, no
-// Cache API). instead we assert textual invariants that guarantee the caching
-// contract is enforced at the source level. a future refactor that breaks any
-// of these invariants will fail CI before reaching production.
+// runs the real worker against a stubbed scope: the listeners it registers are captured and fed
+// fake events, so these fail on behaviour and not on wording
+vi.mock('$service-worker', () => ({
+	version: 'v2',
+	build: ['/_app/immutable/app.js'],
+	files: [
+		'/favicon.svg',
+		'/og-image.png',
+		'/docs/index.html',
+		'/docs/_astro/main.abc.css',
+		'/docs/pagefind/pagefind.js',
+		'/docs/pagefind/fragment/en_1.pf_fragment'
+	]
+}));
 
-const SW_PATH = join(process.cwd(), 'src/service-worker.ts');
-const sw = readFileSync(SW_PATH, 'utf-8');
+const ORIGIN = 'https://ats.example';
+type Handler = (event: Record<string, unknown>) => void;
+const handlers: Record<string, Handler> = {};
+const cache = { addAll: vi.fn(async (_: string[]) => {}), put: vi.fn(async () => {}) };
+const caches = {
+	open: vi.fn(async (_: string) => cache),
+	keys: vi.fn(async () => ['cache-v1', 'cache-v2']),
+	delete: vi.fn(async (_: string) => true),
+	match: vi.fn(async (_: Request): Promise<Response | undefined> => undefined)
+};
+const network = vi.fn(async (_: Request) => new Response('fresh'));
+const skipWaiting = vi.fn(async () => {});
+const claim = vi.fn(async () => {});
 
-describe('service-worker: structural invariants', () => {
-	it('imports build, files, and version from $service-worker', () => {
-		// all three names must be destructured from the virtual module so the
-		// precache list and cache name are populated from the actual build output.
-		expect(sw).toMatch(/from\s+['"]\$service-worker['"]/);
-		expect(sw).toMatch(/\bbuild\b/);
-		expect(sw).toMatch(/\bfiles\b/);
-		expect(sw).toMatch(/\bversion\b/);
+beforeEach(async () => {
+	vi.resetModules();
+	vi.stubGlobal('caches', caches);
+	vi.stubGlobal('fetch', network);
+	vi.stubGlobal('self', {
+		addEventListener: (type: string, fn: Handler) => (handlers[type] = fn),
+		skipWaiting,
+		clients: { claim },
+		location: { origin: ORIGIN }
 	});
-
-	it('uses version in the cache name so deploys invalidate old caches', () => {
-		// the cache-name must embed `version`. if it did not, activate would
-		// never delete old caches and users would get stale assets forever.
-		expect(sw).toMatch(/cache.*version|version.*cache/);
-	});
-
-	it('registers an install event listener', () => {
-		expect(sw).toMatch(/addEventListener\s*\(\s*['"]install['"]/);
-	});
-
-	it('registers an activate event listener', () => {
-		expect(sw).toMatch(/addEventListener\s*\(\s*['"]activate['"]/);
-	});
-
-	it('registers a fetch event listener', () => {
-		expect(sw).toMatch(/addEventListener\s*\(\s*['"]fetch['"]/);
-	});
-
-	it('skips /api/ paths so LLM responses are never cached', () => {
-		// this is the most critical invariant: caching /api/analyze would
-		// serve stale scores to every subsequent visitor. the check must be
-		// present in the source regardless of future refactors.
-		expect(sw).toMatch(/\/api\//);
-		// the path must be guarded with an early return or skip, not just
-		// mentioned in a comment. require the pattern to appear near a `return`.
-		expect(sw).toMatch(/\/api\/.*return|return.*\/api\//s);
-	});
-
-	it('skips cross-origin requests by comparing origins', () => {
-		// cross-origin resources (CDN fonts, external images) must not be cached
-		// because we cannot predict their CORS headers or cache-control policy.
-		expect(sw).toMatch(/\.origin/);
-		expect(sw).toMatch(/origin.*return|return.*origin/s);
-	});
-
-	it('filters the static file list before precaching it', () => {
-		// `files` is all of static/, which includes the built docs site (~90 files). spreading it
-		// straight into the precache made every install ~100 requests heavier.
-		expect(sw).toMatch(/files\s*\.filter\(/);
-		expect(sw).not.toMatch(/\.\.\.files\s*[\],)]/);
-	});
-
-	it('only intercepts GET requests so mutations reach the network', () => {
-		// POST/PUT/DELETE must pass through. the check must be present as a
-		// guard return, not merely as a comment.
-		expect(sw).toMatch(/method.*GET|GET.*method/);
-		expect(sw).toMatch(/method.*return|return.*method/s);
-	});
+	await import('../../src/service-worker');
 });
+afterEach(() => vi.unstubAllGlobals());
 
-describe('service-worker: registration', () => {
-	it('is left to sveltekit, never registered a second time by hand', () => {
-		// sveltekit registers src/service-worker.ts on its own. a manual register() with a
-		// different `type` makes the two replace each other, so the worker reinstalls and
-		// re-downloads its whole precache on every page load.
+async function lifecycle(type: 'install' | 'activate') {
+	let done: unknown;
+	handlers[type]({ waitUntil: (p: unknown) => (done = p) });
+	await done;
+}
+// undefined means the worker left the request to the browser
+function request(url: string, method = 'GET'): Promise<Response> | undefined {
+	let answer: Promise<Response> | undefined;
+	const event = { request: new Request(new URL(url, ORIGIN), { method }) };
+	handlers.fetch({ ...event, respondWith: (p: Promise<Response>) => (answer = p) });
+	return answer;
+}
+
+describe('service worker', () => {
+	it('precaches the app shell and search runtime, not the docs site', async () => {
+		await lifecycle('install');
+		expect(caches.open).toHaveBeenCalledWith('cache-v2');
+		expect(cache.addAll).toHaveBeenCalledWith([
+			'/_app/immutable/app.js',
+			'/favicon.svg',
+			'/docs/pagefind/pagefind.js'
+		]);
+		// without this a returning visitor stays on the previous worker
+		expect(skipWaiting).toHaveBeenCalled();
+	});
+
+	it('drops the previous deploy cache on activate', async () => {
+		await lifecycle('activate');
+		expect(caches.delete.mock.calls).toEqual([['cache-v1']]);
+		expect(claim).toHaveBeenCalled();
+	});
+
+	// a cached /api/analyze response would hand one visitor's score to the next
+	it('never touches /api, mutations or other origins', () => {
+		expect(request('/api/analyze')).toBeUndefined();
+		expect(request('/api/version')).toBeUndefined();
+		expect(request('/login', 'POST')).toBeUndefined();
+		expect(request('https://fonts.gstatic.com/geist.woff2')).toBeUndefined();
+	});
+
+	it('serves hashed assets from cache without a request', async () => {
+		caches.match.mockResolvedValueOnce(new Response('cached'));
+		expect(await (await request('/_app/immutable/app.js'))!.text()).toBe('cached');
+		expect(network).not.toHaveBeenCalled();
+	});
+
+	it('serves pages from the network, and the cached copy only when offline', async () => {
+		caches.match.mockResolvedValue(new Response('cached'));
+		expect(await (await request('/scanner'))!.text()).toBe('fresh');
+		network.mockRejectedValueOnce(new TypeError('offline'));
+		expect(await (await request('/scanner'))!.text()).toBe('cached');
+	});
+
+	it('is registered by sveltekit only, never a second time by hand', () => {
+		// a manual register() with another `type` replaces kit's, so every page load reinstalls
+		// the worker and downloads the whole precache again
 		const srcDir = join(process.cwd(), 'src');
 		const offenders = (readdirSync(srcDir, { recursive: true }) as string[])
 			.filter((file) => /\.(svelte|ts|js|html)$/.test(file))
