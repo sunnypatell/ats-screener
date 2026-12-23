@@ -11,7 +11,9 @@ import {
 	SESSION_COOKIE
 } from '$lib/server/auth/session';
 import {
+	beginLoginAttempt,
 	checkLoginRateLimit,
+	dropLoginAttempt,
 	recordLoginFailure,
 	resetLoginRateLimit
 } from '$lib/server/auth/login-rate-limit';
@@ -24,15 +26,6 @@ export const actions: Actions = {
 	default: async ({ request, cookies, getClientAddress, url }) => {
 		const merged = { ...env, ...publicEnv };
 		if (resolveAuthMode(merged) !== 'ldap') throw redirect(303, '/scanner');
-
-		const ip = getClientAddress();
-		const gate = checkLoginRateLimit(ip);
-		if (!gate.allowed) {
-			return fail(429, {
-				message: `Too many attempts. Try again in ${gate.retryAfterSec}s.`,
-				username: ''
-			});
-		}
 
 		const form = await request.formData();
 		const username = String(form.get('username') ?? '').trim();
@@ -57,9 +50,24 @@ export const actions: Actions = {
 		}
 		if (!provider) throw redirect(303, '/scanner');
 
-		const result = await provider.authenticate(username, password);
+		const ip = getClientAddress();
+		const gate = checkLoginRateLimit(ip);
+		if (!gate.allowed) {
+			return fail(429, {
+				message: `Too many attempts. Try again in ${gate.retryAfterSec}s.`,
+				username: ''
+			});
+		}
+
+		// held before the await, or parallel guesses would all pass the gate first
+		beginLoginAttempt(ip);
+		const result = await provider.authenticate(username, password).catch((err) => {
+			dropLoginAttempt(ip);
+			throw err;
+		});
 		if (!result.ok) {
-			recordLoginFailure(ip);
+			if (result.infrastructure) dropLoginAttempt(ip);
+			else recordLoginFailure(ip);
 			return fail(401, { message: result.message, username });
 		}
 

@@ -11,7 +11,7 @@
 
 const AD_SUBCODE_RE = /data\s+([0-9a-f]{3,4})/i;
 const GENERIC_BAD_CREDENTIALS = 'Incorrect username or password.';
-const CONNECTION_FAILED = 'Cannot reach the directory server. Check the LDAP configuration.';
+export const CONNECTION_FAILED = 'Cannot reach the directory server. Check the LDAP configuration.';
 const CONNECTION_HINT_RE =
 	/(econnrefused|enotfound|etimedout|timeout|socket|tls|ssl|certificate|self[- ]signed|getaddrinfo|connect)/i;
 
