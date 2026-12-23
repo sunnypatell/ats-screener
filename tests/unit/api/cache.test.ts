@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { hashPrompt, getCached, setCached } from '../../../src/routes/api/analyze/cache';
 
 // the cache uses module-level state. tests must use unique keys to avoid
@@ -36,6 +36,8 @@ describe('hashPrompt', () => {
 });
 
 describe('getCached / setCached', () => {
+	afterEach(() => vi.useRealTimers());
+
 	it('returns null for an unknown key', () => {
 		expect(getCached(uniqueKey())).toBeNull();
 	});
@@ -69,13 +71,23 @@ describe('getCached / setCached', () => {
 		expect(getCached(key)?.provider).toBe('b');
 	});
 
-	it('treats stored entries as immutable from the consumer side', () => {
+	it('expires an entry after 24h', () => {
+		vi.useFakeTimers();
 		const key = uniqueKey();
-		const parsed = { value: 'x' };
-		setCached(key, parsed, 'p');
-		// mutating the source object should not change what's stored if the consumer
-		// is well-behaved; we just assert the get returns the stored value
-		const entry = getCached(key);
-		expect(entry?.parsed).toBeDefined();
+		setCached(key, {}, 'p');
+		vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
+		expect(getCached(key)).toBeNull();
+	});
+
+	it('evicts the least recently used entry at the 200 cap', () => {
+		const [used, idle] = [uniqueKey(), uniqueKey()];
+		setCached(used, {}, 'p');
+		setCached(idle, {}, 'p');
+		for (let i = 0; i < 199; i++) {
+			getCached(used);
+			setCached(uniqueKey(), {}, 'p');
+		}
+		expect(getCached(used)).not.toBeNull();
+		expect(getCached(idle)).toBeNull();
 	});
 });

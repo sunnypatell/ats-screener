@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { classifyScore } from '$engine/scorer/classification';
 
-// WCAG 2.1 contrast guard for design tokens and hardcoded text colors.
+// WCAG 2.1 contrast guard for design tokens and score tier colors.
 //
 // methodology:
 //   - relative luminance per WCAG 2.1 formula (sRGB gamma correction).
@@ -14,8 +15,7 @@ import { describe, expect, it } from 'vitest';
 //
 // what this catches:
 //   - token regressions if someone loosens --text-tertiary back below 4.5:1.
-//   - hardcoded hex colors whose contrast against the dark bg falls below AA.
-//   - semi-transparent rgba text that composites to an unacceptable shade.
+//   - a score tier color (classification.ts) that falls below AA on the dark bg.
 
 // ---- wcag math ----
 
@@ -135,12 +135,6 @@ function ratioHex(hex: string): number {
 	return contrastRatio(bgL, textL);
 }
 
-function ratioRgba(r: number, g: number, b: number, a: number): number {
-	const [cr, cg, cb] = compositeOver(r, g, b, a, bgR, bgG, bgB);
-	const textL = luminance(cr, cg, cb);
-	return contrastRatio(bgL, textL);
-}
-
 // contrast of text over a tinted glass button background.
 // many UI components use a button bg of rgba(accent, alpha) over the page bg,
 // then place the accent color as text. we composite the button bg first, then
@@ -193,64 +187,29 @@ describe('wcag 2.1 AA contrast: design token pairs on --color-bg-primary (#0a0a1
 	});
 
 	it('--accent-blue on bg meets 4.5:1 (used in button text)', () => {
-		expect(ratioHex('#3b82f6')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+		expect(ratio('--accent-blue')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
 	});
 
 	it('--accent-green on bg meets 4.5:1 (used in pass/success labels)', () => {
-		expect(ratioHex('#10b981')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+		expect(ratio('--accent-green')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
 	});
 
 	it('--accent-amber on bg meets 4.5:1 (used in warning labels)', () => {
-		expect(ratioHex('#f59e0b')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+		expect(ratio('--accent-amber')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
 	});
 
 	it('--accent-red on bg meets 4.5:1 (used in error/fail labels)', () => {
-		expect(ratioHex('#ef4444')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+		expect(ratio('--accent-red')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
 	});
 
 	it('--accent-purple on bg meets 4.5:1 (used in badge/decorative text)', () => {
-		expect(ratioHex('#8b5cf6')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+		expect(ratio('--accent-purple')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
 	});
 });
 
-describe('wcag 2.1 AA contrast: hardcoded text colors in components', () => {
-	it('#22c55e (green status text) on bg meets 4.5:1', () => {
-		expect(ratioHex('#22c55e')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-	});
-
-	it('#ef4444 (red status text) on bg meets 4.5:1', () => {
-		expect(ratioHex('#ef4444')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-	});
-
-	it('#eab308 (yellow warning text) on bg meets 4.5:1', () => {
-		expect(ratioHex('#eab308')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-	});
-
-	it('#ec4899 (pink accent text) on bg meets 4.5:1', () => {
-		expect(ratioHex('#ec4899')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-	});
-
-	it('#ffdd00 (yellow badge text) on bg meets 4.5:1', () => {
-		expect(ratioHex('#ffdd00')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-	});
-
-	// ScoreCard keyword-label: was rgba(239,68,68,0.7) = 3.02:1 before this audit.
-	// fixed to use #ef4444 directly, which is 5.21:1.
-	it('#ef4444 (keyword-label missing, post-audit) on bg meets 4.5:1', () => {
-		expect(ratioHex('#ef4444')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-	});
-
-	// ScoreCard keyword-label matched: was rgba(34,197,94,0.7) = 4.63:1, which
-	// technically passed but was fragile. fixed to use var(--accent-green) = #10b981 = 7.73:1.
-	it('#10b981 (keyword-label matched, post-audit) on bg meets 4.5:1', () => {
-		expect(ratioHex('#10b981')).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
-	});
-
-	// rgba semi-transparent text that the pre-audit sweep caught.
-	// the matched-label rgba(34,197,94,0.7) composites to 4.63:1, which just
-	// cleared the bar, but was removed in favour of the solid token above.
-	it('rgba(34,197,94,0.7) composited on bg meets 3:1 (historical reference)', () => {
-		expect(ratioRgba(34, 197, 94, 0.7)).toBeGreaterThanOrEqual(UI_TEXT_MIN);
+describe('wcag 2.1 AA contrast: score tier colors', () => {
+	it.each([85, 70, 50, 20])('the color a score of %i is written in meets 4.5:1', (score) => {
+		expect(ratioHex(classifyScore(score).color)).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
 	});
 });
 
@@ -259,13 +218,13 @@ describe('wcag 2.1 AA contrast: UI component text on tinted glass backgrounds', 
 	// text was #0a66c2 = 3.10:1 on that tinted surface (fail). fixed to
 	// var(--accent-blue) = #3b82f6 = 4.79:1.
 	it('--accent-blue (#3b82f6) on linkedin-tinted btn bg meets 4.5:1', () => {
-		const r = ratioTextOnTintedBg('#3b82f6', 10, 102, 194, 0.15);
+		const r = ratioTextOnTintedBg(tokens.get('--accent-blue')!, 10, 102, 194, 0.15);
 		expect(r).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
 	});
 
 	// primary button: bg = rgba(6,182,212,0.12), text = #06b6d4.
 	it('#06b6d4 (cyan) on cyan-tinted btn bg meets 3:1 (large text button)', () => {
-		const r = ratioTextOnTintedBg('#06b6d4', 6, 182, 212, 0.12);
+		const r = ratioTextOnTintedBg(tokens.get('--accent-cyan')!, 6, 182, 212, 0.12);
 		expect(r).toBeGreaterThanOrEqual(UI_TEXT_MIN);
 	});
 });

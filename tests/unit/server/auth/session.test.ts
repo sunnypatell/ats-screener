@@ -1,6 +1,3 @@
-// @vitest-environment node
-// uses Node's webcrypto (globalThis.crypto.subtle); the node environment avoids
-// any jsdom crypto-shim differences.
 import { describe, expect, it } from 'vitest';
 import {
 	signSession,

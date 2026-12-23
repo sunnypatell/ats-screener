@@ -1,154 +1,103 @@
-/* eslint-disable no-console */
-// console.log statements in this file are intentional. they emit a
-// human-readable trace of scoring breakdowns when the integration suite
-// runs, which is invaluable when tuning the scorer or debugging a
-// regression. quieter alternatives (assert-only) would lose the
-// diagnostic signal that justifies the file existing.
 import { describe, it, expect } from 'vitest';
-import { scoreResume } from '$engine/scorer/engine';
 import { parseJobDescription } from '$engine/job-parser/extractor';
+import { parseResumeText } from '$engine/parser';
+import { scoreResume } from '$engine/scorer/engine';
 import type { ScoringInput } from '$engine/scorer/types';
+import { SAMPLE_JD } from '$lib/sample-resume';
 
-// end-to-end pipeline test: simulates what the scanner page does
-// after parseResume() extracts data from a file
+// scores for a given resume are a promise to users: history deltas compare them across releases.
+// a change here has to be a decision, never a side effect of a refactor
+describe('pinned scores', () => {
+	const RESUME = `Jordan Whitfield
+jordan@example.com | (416) 555-0142 | Toronto, ON
 
-describe('full pipeline: scoring input -> results', () => {
-	// simulates a well-structured software engineer resume
-	const goodResume: ScoringInput = {
-		resumeText: `
-			Software Engineer with 5 years of experience building scalable web applications.
-			Proficient in JavaScript, TypeScript, React, Node.js, and AWS.
-			Led development of microservices architecture serving 1M+ users.
-			Reduced page load time by 45% through performance optimization.
-			Managed team of 8 engineers delivering quarterly releases.
-			Bachelor of Science in Computer Science, University of Waterloo, 2019.
-		`,
-		resumeSkills: [
-			'javascript',
-			'typescript',
-			'react',
-			'node.js',
-			'aws',
-			'docker',
-			'kubernetes',
-			'postgresql',
-			'redis',
-			'graphql'
-		],
-		resumeSections: ['contact', 'summary', 'experience', 'education', 'skills', 'projects'],
-		experienceBullets: [
-			'Led development of microservices architecture serving 1M+ users',
-			'Reduced page load time by 45% through performance optimization',
-			'Managed team of 8 engineers delivering quarterly releases',
-			'Implemented CI/CD pipeline reducing deploy time by 70%',
-			'Architected real-time data pipeline processing 500K events/day',
-			'Mentored 5 junior developers through structured onboarding program'
-		],
-		educationText:
-			'Bachelor of Science in Computer Science, University of Waterloo, 2019, GPA: 3.7/4.0',
-		hasMultipleColumns: false,
-		hasTables: false,
-		hasImages: false,
-		pageCount: 1,
-		wordCount: 500
-	};
+SUMMARY
+Backend engineer with 6 years building payment systems.
 
-	it('scores a resume without JD (general mode)', () => {
-		const results = scoreResume(goodResume);
+EXPERIENCE
+Senior Software Engineer at Northwind Payments
+Jan 2021 - Present
+- Led migration of 12 services from a monolith to Kubernetes, cutting deploy time 70%
+- Reduced p99 latency by 38% across 10M+ requests per day
+- Responsible for on-call rotation and incident reviews
 
-		// should return 6 results for 6 ATS profiles
-		expect(results).toHaveLength(6);
+Software Engineer at Contoso
+Jun 2018 - Dec 2020
+- Built a React and TypeScript dashboard used by 40 enterprise customers
+- Worked on Postgres schema design
 
-		// every score should be between 0 and 100
-		for (const r of results) {
-			expect(r.overallScore).toBeGreaterThanOrEqual(0);
-			expect(r.overallScore).toBeLessThanOrEqual(100);
-			expect(r.breakdown).toBeDefined();
-			expect(r.system).toBeTruthy();
-			expect(r.vendor).toBeTruthy();
-		}
+EDUCATION
+Bachelor of Science in Computer Science, University of Waterloo
+2014 - 2018
+GPA: 3.7/4.0
 
-		// a good resume should average above 50
-		const avg = results.reduce((s, r) => s + r.overallScore, 0) / results.length;
-		expect(avg).toBeGreaterThan(50);
+SKILLS
+JavaScript, TS, React, Node.js, AWS, Docker, k8s, PostgreSQL, Redis
+`;
 
-		console.log('--- general mode scores ---');
-		for (const r of results) {
-			console.log(`  ${r.system} (${r.vendor}): ${r.overallScore} ${r.passesFilter ? '✓' : '✗'}`);
-		}
-		console.log(`  average: ${Math.round(avg)}`);
+	// mirrors buildScoringInput in routes/scanner/+page.svelte
+	function table(over: Partial<ScoringInput>) {
+		const r = parseResumeText(RESUME).resume!;
+		return scoreResume({
+			resumeText: r.rawText,
+			resumeSkills: r.skills,
+			resumeSections: r.sections.map((s) => s.type),
+			experienceBullets: r.experience.flatMap((e) => e.bullets),
+			educationText: r.education.map((e) => e.rawText).join('\n'),
+			...r.metadata,
+			...over
+		}).map(({ system, overallScore, passesFilter, breakdown: b }) =>
+			[
+				system,
+				overallScore,
+				passesFilter ? 'pass' : 'fail',
+				b.formatting.score,
+				b.keywordMatch.score,
+				b.sections.score,
+				b.experience.score,
+				b.education.score
+			].join(' ')
+		);
+	}
+
+	it('general mode', () => {
+		expect(table({})).toMatchInlineSnapshot(`
+			[
+			  "Workday 93 pass 91 100 100 89 90",
+			  "Taleo 94 pass 91.5 100 100 89 90",
+			  "SuccessFactors 94 pass 91.5 100 100 89 90",
+			  "iCIMS 93 pass 94 100 100 89 90",
+			  "Greenhouse 97 pass 96 100 100 89 90",
+			  "Lever 97 pass 96.5 100 100 89 90",
+			]
+		`);
 	});
 
-	it('scores a resume with JD (targeted mode)', () => {
-		const jd =
-			'Looking for a Senior Software Engineer with 5+ years experience in JavaScript, TypeScript, React, Node.js, and AWS. Must have experience with microservices, CI/CD, and team leadership.';
-
-		const results = scoreResume({ ...goodResume, jobDescription: jd });
-
-		expect(results).toHaveLength(6);
-		for (const r of results) {
-			expect(r.overallScore).toBeGreaterThanOrEqual(0);
-			expect(r.overallScore).toBeLessThanOrEqual(100);
-			// with a matching JD, keyword scores should be higher
-			expect(r.breakdown.keywordMatch.matched.length).toBeGreaterThan(0);
-		}
-
-		const avg = results.reduce((s, r) => s + r.overallScore, 0) / results.length;
-		console.log('--- targeted mode scores ---');
-		for (const r of results) {
-			console.log(
-				`  ${r.system}: ${r.overallScore} | keywords: ${r.breakdown.keywordMatch.matched.length} matched, ${r.breakdown.keywordMatch.missing.length} missing`
-			);
-		}
-		console.log(`  average: ${Math.round(avg)}`);
+	it('against a job description', () => {
+		expect(table({ jobDescription: SAMPLE_JD })).toMatchInlineSnapshot(`
+			[
+			  "Workday 70 pass 91 23 100 89 90",
+			  "Taleo 67 pass 91.5 23 100 89 90",
+			  "SuccessFactors 74 pass 91.5 23 100 89 90",
+			  "iCIMS 70 pass 94 23 100 89 90",
+			  "Greenhouse 80 pass 96 29 100 89 90",
+			  "Lever 81 pass 96.5 29 100 89 90",
+			]
+		`);
 	});
 
-	it('gives lower scores to a weak resume', () => {
-		const weak: ScoringInput = {
-			resumeText: 'I am a hard worker. I want a job. Please hire me.',
-			resumeSkills: [],
-			resumeSections: [],
-			experienceBullets: [],
-			educationText: '',
-			hasMultipleColumns: true,
-			hasTables: true,
-			hasImages: true,
-			pageCount: 4,
-			wordCount: 15
-		};
-
-		const good = scoreResume(goodResume);
-		const bad = scoreResume(weak);
-
-		const goodAvg = good.reduce((s, r) => s + r.overallScore, 0) / good.length;
-		const badAvg = bad.reduce((s, r) => s + r.overallScore, 0) / bad.length;
-
-		expect(goodAvg).toBeGreaterThan(badAvg);
-
-		console.log('--- good vs weak ---');
-		console.log(`  good avg: ${Math.round(goodAvg)}`);
-		console.log(`  weak avg: ${Math.round(badAvg)}`);
-		console.log(`  difference: ${Math.round(goodAvg - badAvg)} points`);
-	});
-
-	it('produces deterministic results', () => {
-		const a = scoreResume(goodResume);
-		const b = scoreResume(goodResume);
-
-		for (let i = 0; i < a.length; i++) {
-			expect(a[i].overallScore).toBe(b[i].overallScore);
-			expect(a[i].passesFilter).toBe(b[i].passesFilter);
-			expect(a[i].breakdown.formatting.score).toBe(b[i].breakdown.formatting.score);
-			expect(a[i].breakdown.keywordMatch.score).toBe(b[i].breakdown.keywordMatch.score);
-		}
-	});
-
-	it('produces different scores per ATS system', () => {
-		const results = scoreResume(goodResume);
-		const scores = results.map((r) => r.overallScore);
-		// not all systems should give the exact same score
-		const unique = new Set(scores);
-		expect(unique.size).toBeGreaterThan(1);
+	it('with every layout penalty and quirk applied', () => {
+		const bad = { hasMultipleColumns: true, hasTables: true, hasImages: true, pageCount: 4 };
+		expect(table({ jobDescription: SAMPLE_JD, ...bad })).toMatchInlineSnapshot(`
+			[
+			  "Workday 53 fail 55 23 100 89 90",
+			  "Taleo 60 fail 57.5 23 100 89 90",
+			  "SuccessFactors 66 pass 57.5 23 100 89 90",
+			  "iCIMS 66 pass 70 23 100 89 90",
+			  "Greenhouse 78 pass 80 29 100 89 90",
+			  "Lever 80 pass 82.5 29 100 89 90",
+			]
+		`);
 	});
 });
 
@@ -171,15 +120,6 @@ describe('job description parser', () => {
 		expect(parsed.experienceLevel).toBe('senior');
 		expect(parsed.educationRequirement).toContain('Bachelor');
 		expect(parsed.roleType).toBe('engineering');
-
-		console.log('--- parsed JD ---');
-		console.log(`  skills: ${parsed.extractedSkills.join(', ')}`);
-		console.log(`  required: ${parsed.requiredSkills.join(', ')}`);
-		console.log(`  preferred: ${parsed.preferredSkills.join(', ')}`);
-		console.log(`  level: ${parsed.experienceLevel}`);
-		console.log(`  education: ${parsed.educationRequirement}`);
-		console.log(`  role: ${parsed.roleType}`);
-		console.log(`  industry: ${parsed.industryContext}`);
 	});
 
 	it('extracts skills from a non-tech JD (nursing)', () => {
@@ -198,12 +138,6 @@ describe('job description parser', () => {
 		const parsed = parseJobDescription(jd);
 		expect(parsed.experienceLevel).toBe('mid');
 		expect(parsed.roleType).toBe('healthcare');
-
-		console.log('--- nursing JD ---');
-		console.log(`  skills: ${parsed.extractedSkills.join(', ')}`);
-		console.log(`  level: ${parsed.experienceLevel}`);
-		console.log(`  role: ${parsed.roleType}`);
-		console.log(`  industry: ${parsed.industryContext}`);
 	});
 
 	it('extracts skills from a finance JD', () => {
@@ -220,11 +154,5 @@ describe('job description parser', () => {
 		expect(parsed.experienceLevel).toBe('senior');
 		expect(parsed.roleType).toBe('finance');
 		expect(parsed.educationRequirement).toContain('Master');
-
-		console.log('--- finance JD ---');
-		console.log(`  skills: ${parsed.extractedSkills.join(', ')}`);
-		console.log(`  level: ${parsed.experienceLevel}`);
-		console.log(`  role: ${parsed.roleType}`);
-		console.log(`  industry: ${parsed.industryContext}`);
 	});
 });

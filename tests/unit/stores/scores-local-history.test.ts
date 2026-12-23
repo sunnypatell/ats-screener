@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // the localStorage fallback path for scan history is exercised when firebase
@@ -166,5 +167,25 @@ describe('self-host scan history: localStorage backed', () => {
 		const ids = store.history.map((e) => e.id);
 		expect(new Set(ids).size).toBe(ids.length);
 		ids.forEach((id) => expect(id).toMatch(/^local-/));
+	});
+});
+
+describe('scan lifecycle', () => {
+	// a late response from an abandoned scan must never replace what the user moved on to
+	it('aborts the in-flight scan on a rescan, a history click and a reset', async () => {
+		const store = await freshStore();
+		const entry = { id: 'x', timestamp: '', mode: 'general', averageScore: 1, passingCount: 0 };
+		const past = { ...entry, results: [stubResult(1, false)] } as never;
+		const leave = {
+			rescan: () => store.startScoring(),
+			history: () => store.loadFromHistory(past),
+			reset: () => store.reset()
+		};
+		for (const [how, go] of Object.entries(leave)) {
+			const signal = store.startScoring();
+			expect(signal.aborted, how).toBe(false);
+			go();
+			expect(signal.aborted, how).toBe(true);
+		}
 	});
 });

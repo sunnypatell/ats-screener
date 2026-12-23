@@ -1,114 +1,97 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// regression guard for security headers declared in hooks.server.ts.
-// this test reads the file as text and asserts the exact header name+value
-// strings appear, making it impossible to silently remove or weaken a header
-// without breaking CI.
-//
-// rationale: hooks.server.ts is the single source of truth for global security
-// headers. a future refactor that renames the SECURITY_HEADERS key or changes
-// a value (e.g. shortening the HSTS max-age below the preload-list minimum,
-// or removing COOP) would be a silent regression with no runtime error. this
-// test makes the regression visible immediately.
-//
-// test scope:
-//   - each new and existing header name appears in the SECURITY_HEADERS map
-//   - each header carries the correct value string
-//   - HSTS max-age meets the 2-year Chrome preload-list minimum (63072000s)
-//   - HSTS includes the includeSubDomains and preload directives
-//   - COOP is same-origin-allow-popups (not plain same-origin, which would
-//     break Firebase signInWithPopup via accounts.google.com cross-origin popup)
-//   - CORP is same-origin globally
-//   - /api/og explicitly overrides CORP to cross-origin for social platforms
-//   - HSTS is gated on isHttps (the dev server does not receive the header)
-//   - X-DNS-Prefetch-Control and X-Permitted-Cross-Domain-Policies are present
+const env = vi.hoisted(() => ({}) as Record<string, string>);
+vi.mock('$env/dynamic/private', () => ({ env }));
+vi.mock('$env/dynamic/public', () => ({ env: {} }));
 
-const HOOKS_PATH = join(process.cwd(), 'src', 'hooks.server.ts');
-const OG_PATH = join(process.cwd(), 'src', 'routes', 'api', 'og', '+server.ts');
+import { handle } from '../../../src/hooks.server';
+import { resolveLdapConfig } from '../../../src/lib/server/auth/config';
+import { makeSessionPayload, signSession } from '../../../src/lib/server/auth/session';
 
-const hooks = readFileSync(HOOKS_PATH, 'utf-8');
-const ogRoute = readFileSync(OG_PATH, 'utf-8');
+async function run(url: string, init: { response?: Response; cookie?: string } = {}) {
+	const event = {
+		url: new URL(url),
+		locals: {} as { user?: unknown },
+		cookies: { get: () => init.cookie }
+	};
+	const response = await handle({
+		event,
+		resolve: async () => init.response ?? new Response('ok')
+	} as never);
+	return { headers: response.headers, user: event.locals.user };
+}
 
-describe('security headers: hooks.server.ts regression guard', () => {
-	it('declares Strict-Transport-Security with 2-year max-age (63072000)', () => {
-		expect(hooks).toContain("'Strict-Transport-Security'");
-		expect(hooks).toContain('max-age=63072000');
+beforeEach(() => {
+	for (const k of Object.keys(env)) delete env[k];
+});
+
+describe('security headers', () => {
+	it('sets every header on an https response', async () => {
+		const { headers } = await run('https://ats.example/');
+		expect(Object.fromEntries(headers)).toMatchObject({
+			// 2 years is the chrome preload-list minimum
+			'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+			'referrer-policy': 'strict-origin-when-cross-origin',
+			'permissions-policy': expect.stringMatching(/interest-cohort=\(\).*browsing-topics=\(\)/),
+			'x-content-type-options': 'nosniff',
+			'x-frame-options': 'DENY',
+			// plain same-origin would cut window.opener and break firebase signInWithPopup
+			'cross-origin-opener-policy': 'same-origin-allow-popups',
+			'cross-origin-resource-policy': 'same-origin',
+			'x-dns-prefetch-control': 'on',
+			'x-permitted-cross-domain-policies': 'none',
+			'content-security-policy-report-only': expect.stringContaining('report-uri /api/csp-report')
+		});
 	});
 
-	it('includes includeSubDomains and preload directives in HSTS value', () => {
-		expect(hooks).toContain('includeSubDomains; preload');
+	it('withholds hsts on http, so localhost is not pinned to https', async () => {
+		const { headers } = await run('http://localhost:5173/');
+		expect(headers.has('strict-transport-security')).toBe(false);
+		expect(headers.get('x-frame-options')).toBe('DENY');
 	});
 
-	it('gates HSTS on isHttps so localhost dev sessions are not affected', () => {
-		// the guard must check the https condition before setting the header
-		expect(hooks).toContain("'Strict-Transport-Security' && !isHttps");
+	it('keeps a header the route already set (the og image needs cross-origin corp)', async () => {
+		const response = new Response('png', {
+			headers: { 'Cross-Origin-Resource-Policy': 'cross-origin' }
+		});
+		const { headers } = await run('https://ats.example/api/og', { response });
+		expect(headers.get('cross-origin-resource-policy')).toBe('cross-origin');
 	});
 
-	it('declares Cross-Origin-Opener-Policy as same-origin-allow-popups', () => {
-		// plain "same-origin" would sever window.opener for the Firebase Google
-		// auth popup (accounts.google.com), breaking signInWithPopup entirely.
-		// same-origin-allow-popups keeps the opener reference alive for popups
-		// this page opened while still isolating us from cross-origin openers.
-		expect(hooks).toContain("'Cross-Origin-Opener-Policy'");
-		expect(hooks).toContain("'same-origin-allow-popups'");
-		// confirm plain same-origin is NOT the chosen value
-		expect(hooks).not.toMatch(/'Cross-Origin-Opener-Policy':\s*'same-origin'[^-]/);
+	it('leaves the csp off its own report endpoint', async () => {
+		const { headers } = await run('https://ats.example/api/csp-report');
+		expect(headers.has('content-security-policy-report-only')).toBe(false);
 	});
 
-	it('declares Cross-Origin-Resource-Policy as same-origin globally', () => {
-		expect(hooks).toContain("'Cross-Origin-Resource-Policy'");
-		expect(hooks).toContain("'same-origin'");
-	});
-
-	it('declares X-DNS-Prefetch-Control as on', () => {
-		expect(hooks).toContain("'X-DNS-Prefetch-Control'");
-		expect(hooks).toContain("'on'");
-	});
-
-	it('declares X-Permitted-Cross-Domain-Policies as none', () => {
-		expect(hooks).toContain("'X-Permitted-Cross-Domain-Policies'");
-		// value is the string "none" (not "no" which would be wrong)
-		expect(hooks).toContain("'none'");
-	});
-
-	it('retains existing X-Content-Type-Options: nosniff', () => {
-		expect(hooks).toContain("'X-Content-Type-Options'");
-		expect(hooks).toContain('nosniff');
-	});
-
-	it('retains existing X-Frame-Options: DENY', () => {
-		expect(hooks).toContain("'X-Frame-Options'");
-		expect(hooks).toContain('DENY');
-	});
-
-	it('retains existing Referrer-Policy: strict-origin-when-cross-origin', () => {
-		expect(hooks).toContain("'Referrer-Policy'");
-		expect(hooks).toContain('strict-origin-when-cross-origin');
-	});
-
-	it('retains existing Permissions-Policy with privacy opt-outs', () => {
-		expect(hooks).toContain("'Permissions-Policy'");
-		expect(hooks).toContain('interest-cohort=()');
-		expect(hooks).toContain('browsing-topics=()');
+	// source check: rendering needs @vercel/og's wasm. both the cached and fresh paths must opt out
+	it('/api/og opts out of same-origin corp on both response paths', () => {
+		const og = readFileSync(join(process.cwd(), 'src/routes/api/og/+server.ts'), 'utf-8');
+		expect(og.match(/'Cross-Origin-Resource-Policy': 'cross-origin'/g)?.length).toBe(2);
 	});
 });
 
-describe('security headers: /api/og CORP exception', () => {
-	it('overrides Cross-Origin-Resource-Policy to cross-origin on the og route', () => {
-		// social platforms (LinkedIn, Twitter, Facebook, Slack) fetch og images
-		// from their own origin. the global same-origin CORP would block these
-		// requests and break every share card. the og route must explicitly override.
-		expect(ogRoute).toContain("'Cross-Origin-Resource-Policy': 'cross-origin'");
+describe('ldap session cookie', () => {
+	const USER = { sub: 'guid-1', name: 'Jane Doe', email: 'jane@corp.local', groups: [] };
+	const LDAP = {
+		LDAP_URL: 'ldaps://dc.corp.local:636',
+		LDAP_BIND_DN: 'CN=svc',
+		LDAP_BIND_PASSWORD: 'pw',
+		LDAP_SEARCH_BASE: 'DC=corp',
+		// docker secret files end in a newline: login trims it, so the hook has to as well
+		SESSION_SECRET: 'a-very-long-session-secret-0123456789\n'
+	};
+	const cookie = () =>
+		signSession(makeSessionPayload(USER, 3600), resolveLdapConfig(LDAP)!.sessionSecret);
+
+	it('accepts the token login signs', async () => {
+		Object.assign(env, LDAP);
+		expect((await run('https://ats.example/', { cookie: await cookie() })).user).toEqual(USER);
 	});
 
-	it('sets cross-origin CORP on both the cached and fresh render response paths', () => {
-		// the og route has two early-return paths: LRU cache hit and fresh render.
-		// both must carry the override so a cache hit does not silently revert to
-		// same-origin after the in-memory cache warms up.
-		const occurrences = (ogRoute.match(/'Cross-Origin-Resource-Policy': 'cross-origin'/g) ?? [])
-			.length;
-		expect(occurrences).toBeGreaterThanOrEqual(2);
+	it('is ignored outside ldap mode', async () => {
+		Object.assign(env, { SESSION_SECRET: LDAP.SESSION_SECRET });
+		expect((await run('https://ats.example/', { cookie: await cookie() })).user).toBeNull();
 	});
 });

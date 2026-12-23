@@ -24,7 +24,6 @@
 		"format:check": "prettier --check .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"test:coverage": "vitest run --coverage",
 		"validate": "pnpm check && pnpm lint && pnpm format:check && pnpm test && pnpm build",
 		"gate": "pnpm validate"
 	},
@@ -41,7 +40,6 @@
 		"@sveltejs/adapter-vercel": "^6.3.5",
 		"@sveltejs/kit": "^2.70.4",
 		"@sveltejs/vite-plugin-svelte": "^7.3.2",
-		"@testing-library/svelte": "^5.4.2",
 		"@types/node": "^24.19.2",
 		"eslint": "^10.15.0",
 		"eslint-plugin-svelte": "^3.24.1",

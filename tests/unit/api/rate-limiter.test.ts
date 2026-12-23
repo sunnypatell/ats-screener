@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
 	checkRateLimit,
 	getRateLimitStats,
@@ -44,6 +44,23 @@ describe('checkRateLimit: minute window', () => {
 		const r2 = checkRateLimit(ip);
 		expect(r1.allowed).toBe(false);
 		expect(r2.allowed).toBe(false);
+	});
+});
+
+describe('checkRateLimit: windows', () => {
+	afterEach(() => vi.useRealTimers());
+
+	it('refills after a minute, then stops for the day at MAX_RPD', () => {
+		vi.useFakeTimers();
+		const ip = uniqueIp();
+		for (let i = 0; i < RATE_LIMIT_CONFIG.MAX_RPD; i++) {
+			if (i > 0 && i % RATE_LIMIT_CONFIG.MAX_RPM === 0) vi.advanceTimersByTime(60_000);
+			expect(checkRateLimit(ip).allowed).toBe(true);
+		}
+		vi.advanceTimersByTime(60_000);
+		expect(checkRateLimit(ip)).toMatchObject({ allowed: false, reason: 'daily' });
+		vi.advanceTimersByTime(86_400_000);
+		expect(checkRateLimit(ip).allowed).toBe(true);
 	});
 });
 
