@@ -50,6 +50,22 @@ describe('scoreLLM: outcome', () => {
 	});
 });
 
+describe('scoreLLM: request', () => {
+	it('trims text over the api caps, which the route would answer with a 400', async () => {
+		reply({ results: [] });
+		await scoreLLM('r'.repeat(50_001), 'j'.repeat(20_001));
+		const sent = JSON.parse(String(api.mock.calls[0][1]!.body));
+		expect(sent.resumeText).toHaveLength(50_000);
+		expect(sent.jobDescription).toHaveLength(20_000);
+		reply({ results: [] });
+		await scoreLLM('cv');
+		expect(JSON.parse(String(api.mock.calls[1][1]!.body))).toEqual({
+			mode: 'full-score',
+			resumeText: 'cv'
+		});
+	});
+});
+
 describe('scoreLLM: normalization', () => {
 	it('makes a sloppy reply safe to render', async () => {
 		reply({

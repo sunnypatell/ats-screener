@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getCanonical, areSynonyms, getSynonyms, normalizeTerms } from '$engine/nlp/synonyms';
+import { getCanonical, getSynonyms, normalizeTerms } from '$engine/nlp/synonyms';
 
 describe('synonyms', () => {
 	it('maps abbreviations to canonical form', () => {
@@ -16,11 +16,11 @@ describe('synonyms', () => {
 		expect(getCanonical('postgres')).toBe('postgresql');
 	});
 
-	it('identifies synonymous terms', () => {
-		expect(areSynonyms('JS', 'JavaScript')).toBe(true);
-		expect(areSynonyms('AWS', 'Amazon Web Services')).toBe(true);
-		expect(areSynonyms('ML', 'Machine Learning')).toBe(true);
-		expect(areSynonyms('Python', 'Java')).toBe(false);
+	it('gives synonymous terms one canonical form', () => {
+		expect(getCanonical('JS')).toBe(getCanonical('JavaScript'));
+		expect(getCanonical('AWS')).toBe(getCanonical('Amazon Web Services'));
+		expect(getCanonical('ML')).toBe(getCanonical('Machine Learning'));
+		expect(getCanonical('Python')).not.toBe(getCanonical('Java'));
 	});
 
 	it('returns all synonyms for a term', () => {

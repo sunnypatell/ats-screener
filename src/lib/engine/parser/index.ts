@@ -34,9 +34,9 @@ export async function parseResume(file: File): Promise<ParseResult> {
 		let hasTables = false;
 		let hasImages = false;
 
-		// dynamic-import the per-format parser so pdfjs (~700kb) and mammoth
-		// (~250kb) end up in separate chunks. a user uploading a PDF never
-		// loads mammoth, and a DOCX-only user never loads pdfjs.
+		// dynamic-import the per-format parser so pdfjs and mammoth end up in
+		// separate chunks. a user uploading a PDF never loads mammoth, and a
+		// DOCX-only user never loads pdfjs.
 		if (fileType === 'pdf') {
 			const { parsePDF } = await import('./pdf-parser');
 			const result = await parsePDF(file);
@@ -110,20 +110,27 @@ export async function parseResume(file: File): Promise<ParseResult> {
 		return { success: true, resume, errors, warnings };
 	} catch (err) {
 		const message = err instanceof Error ? err.message : 'unknown parsing error';
+		// chrome, firefox and safari's words for a chunk that a deploy replaced under an open tab
+		const stale = /dynamically imported module|importing a module script/i.test(message);
 		return {
 			success: false,
 			resume: null,
-			errors: [`failed to parse ${fileType.toUpperCase()}: ${message}`],
+			errors: [
+				stale
+					? 'could not load the file reader. refresh the page and try again.'
+					: `failed to parse ${fileType.toUpperCase()}: ${message}`
+			],
 			warnings: []
 		};
 	}
 }
 
 function getFileType(file: File): 'pdf' | 'docx' | null {
-	if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) return 'pdf';
+	const name = file.name.toLowerCase();
+	if (file.type === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
 	if (
 		file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-		file.name.endsWith('.docx')
+		name.endsWith('.docx')
 	)
 		return 'docx';
 	return null;
@@ -135,8 +142,7 @@ function getFileType(file: File): 'pdf' | 'docx' | null {
 // the resulting ParsedResume drops into scoreResume without further
 // special-casing. metadata fields that only make sense for binary
 // documents (hasMultipleColumns, hasTables, hasImages) default to false;
-// pageCount is estimated from word count using the standard 250 wpm
-// resume rule of thumb.
+// pageCount is estimated from word count at 500 words a page.
 export function parseResumeText(rawText: string): ParseResult {
 	const text = rawText.replace(/\r\n/g, '\n').trimEnd();
 
