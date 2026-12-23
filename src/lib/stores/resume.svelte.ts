@@ -20,10 +20,6 @@ class ResumeStore {
 		return this.parseResult?.warnings ?? [];
 	}
 
-	get errors(): string[] {
-		return this.parseResult?.errors ?? [];
-	}
-
 	setFile(file: File) {
 		this.file = file;
 		this.parseResult = null;

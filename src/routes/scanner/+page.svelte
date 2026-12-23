@@ -93,7 +93,7 @@
 
 			if (llmResult.status === 'ok' && llmResult.results.length > 0) {
 				scoresStore.finishScoring(llmResult.results, resumeStore.file?.name);
-				scoresStore.finishAnalyzing(null, false);
+				scoresStore.setFallback(false);
 				return;
 			}
 
@@ -106,7 +106,7 @@
 			// when rate-limited, surface the retry timestamp so the toast can show a countdown
 			const retryAtMs =
 				llmResult.status === 'rate_limited' ? Date.now() + llmResult.retryAfterSec * 1000 : null;
-			scoresStore.finishAnalyzing(null, true, retryAtMs);
+			scoresStore.setFallback(true, retryAtMs);
 		} catch (err) {
 			if (signal.aborted) return;
 			const msg = err instanceof Error ? err.message : 'scoring failed';

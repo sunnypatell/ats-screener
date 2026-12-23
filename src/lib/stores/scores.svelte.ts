@@ -1,8 +1,6 @@
 import { browser } from '$app/environment';
 import { env as publicEnv } from '$env/dynamic/public';
 import type { ScoreResult } from '$engine/scorer/types';
-import type { LLMAnalysis } from '$engine/llm/types';
-import type { ParsedJobDescription } from '$engine/job-parser/types';
 import { firebaseConfigured, getFirebase } from '$lib/firebase';
 import { logger } from '$lib/log';
 import { parseSampleRate, shouldSample } from '$lib/sampling';
@@ -84,14 +82,11 @@ export interface ScanHistoryEntry {
 	jobDescriptionSnippet?: string;
 }
 
-// tracks ATS scores, LLM analysis, and job description state
+// tracks ATS scores and job description state
 class ScoresStore {
 	results = $state<ScoreResult[]>([]);
-	llmAnalysis = $state<LLMAnalysis | null>(null);
-	parsedJD = $state<ParsedJobDescription | null>(null);
 	jobDescription = $state('');
 	isScoring = $state(false);
-	isAnalyzing = $state(false);
 	llmFallback = $state(false);
 	// absolute timestamp (ms) when the AI path becomes available again after a 429
 	// null when not rate-limited; UI derives a live countdown from this
@@ -170,12 +165,6 @@ class ScoresStore {
 		this.isFromHistory = false;
 		this.error = null;
 		return this.abortController.signal;
-	}
-
-	cancelScoring() {
-		this.abortController?.abort();
-		this.abortController = null;
-		this.isScoring = false;
 	}
 
 	finishScoring(results: ScoreResult[], fileName?: string) {
@@ -363,16 +352,11 @@ class ScoresStore {
 	// load a past scan's results into the active dashboard view.
 	// must abort any in-flight scan first, otherwise its eventual completion
 	// (finishScoring) will stomp the historical snapshot the user just clicked.
-	// also clears llmAnalysis since stored history entries do not carry it,
-	// so leaving the previous session's analysis visible would render mismatched
-	// data alongside historical results.
 	loadFromHistory(entry: ScanHistoryEntry) {
 		this.abortController?.abort();
 		this.abortController = null;
 		this.results = entry.results;
-		this.llmAnalysis = null;
 		this.isScoring = false;
-		this.isAnalyzing = false;
 		this.llmFallback = false;
 		this.llmRetryAtMs = null;
 		this.isFromHistory = true;
@@ -380,23 +364,9 @@ class ScoresStore {
 		this.error = null;
 	}
 
-	startAnalyzing() {
-		this.isAnalyzing = true;
-	}
-
-	finishAnalyzing(
-		analysis: LLMAnalysis | null,
-		fallback: boolean,
-		retryAtMs: number | null = null
-	) {
-		this.llmAnalysis = analysis;
+	setFallback(fallback: boolean, retryAtMs: number | null = null) {
 		this.llmFallback = fallback;
 		this.llmRetryAtMs = retryAtMs;
-		this.isAnalyzing = false;
-	}
-
-	setParsedJD(jd: ParsedJobDescription) {
-		this.parsedJD = jd;
 	}
 
 	setError(message: string) {
@@ -404,7 +374,6 @@ class ScoresStore {
 		this.abortController = null;
 		this.error = message;
 		this.isScoring = false;
-		this.isAnalyzing = false;
 		this.llmFallback = false;
 		this.llmRetryAtMs = null;
 	}
@@ -413,11 +382,8 @@ class ScoresStore {
 		this.abortController?.abort();
 		this.abortController = null;
 		this.results = [];
-		this.llmAnalysis = null;
-		this.parsedJD = null;
 		this.jobDescription = '';
 		this.isScoring = false;
-		this.isAnalyzing = false;
 		this.llmFallback = false;
 		this.llmRetryAtMs = null;
 		this.isFromHistory = false;
