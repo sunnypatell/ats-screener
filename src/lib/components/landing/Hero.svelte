@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { firebaseConfigured, getFirebase } from '$lib/firebase';
 	import FlipWords from '$components/ui/FlipWords.svelte';
 	import SparklesText from '$components/ui/SparklesText.svelte';
@@ -97,6 +97,17 @@
 		})();
 	});
 
+	// the hero's loops cost main-thread time every frame, so they pause once it is scrolled away
+	let heroEl: HTMLElement;
+	let onScreen = $state(true);
+	onMount(() => {
+		const observer = new IntersectionObserver((entries) => {
+			onScreen = entries[entries.length - 1].isIntersecting;
+		});
+		observer.observe(heroEl);
+		return () => observer.disconnect();
+	});
+
 	// converts pixel coords to percentage of hero bounds for the glow
 	function handleMouseMove(e: MouseEvent) {
 		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -106,25 +117,43 @@
 
 	// ATS system names for the FlipWords component (short names only to prevent layout shift)
 	const systems = ['Workday', 'Taleo', 'iCIMS', 'Greenhouse', 'Lever', 'SAP SF'];
+	const longestSystem = systems.reduce((a, b) => (b.length > a.length ? b : a));
+	const descriptionRest =
+		'and other enterprise HCMS platforms parse, filter, and score your resume. Powered by documented ATS behavior, not generic algorithms.';
 
 	// randomize mock scores on each page load so they don't look predetermined.
-	// initialized to fixed defaults so SSR and the initial client render match;
-	// $effect re-rolls on the client after hydration.
 	function randScore(min: number, max: number): number {
 		return Math.floor(Math.random() * (max - min + 1)) + min;
 	}
 	let mockWorkday = $state(89);
 	let mockTaleo = $state(71);
 	let mockGreenhouse = $state(85);
-	$effect(() => {
+	onMount(async () => {
+		// number-flow mounts on the defaults first, so the digits still roll
+		await tick();
 		mockWorkday = randScore(82, 96);
 		mockTaleo = randScore(62, 78);
 		mockGreenhouse = randScore(78, 92);
 	});
 </script>
 
+<!-- number-flow's server markup can't hydrate, and one mismatch rebuilds the whole page -->
+{#snippet mockScore(value: number)}
+	{#if mounted}
+		<NumberFlow {value} />
+	{:else}
+		<span class="flow-fallback">{value}</span>
+	{/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<section class="hero" class:mounted onmousemove={handleMouseMove}>
+<section
+	class="hero"
+	class:mounted
+	class:away={!onScreen}
+	bind:this={heroEl}
+	onmousemove={handleMouseMove}
+>
 	<!-- animated mesh gradient background orbs -->
 	<div class="hero-bg">
 		<div class="mesh-orb orb-1"></div>
@@ -140,7 +169,7 @@
 
 	<!-- floating particles (reduced for performance) -->
 	<div class="particles" aria-hidden="true">
-		{#each Array(3) as _, i}
+		{#each [0, 1, 2] as i (i)}
 			<div class="particle" style="--i: {i}"></div>
 		{/each}
 	</div>
@@ -155,6 +184,7 @@
 		<!-- encrypted text reveal tagline (cycles through phrases) -->
 		<div class="encrypted-tagline">
 			<EncryptedText
+				paused={!onScreen}
 				phrases={[
 					'Crack the screening.',
 					'Beat the algorithms.',
@@ -175,12 +205,18 @@
 
 		<!-- description with FlipWords cycling through ATS names -->
 		<p class="hero-description">
-			<TextGenerateEffect text="See how" delay={400} />
-			<strong class="flip-system"><FlipWords words={systems} interval={2200} /></strong>
-			<TextGenerateEffect
-				text="and other enterprise HCMS platforms parse, filter, and score your resume. Powered by documented ATS behavior, not generic algorithms."
-				delay={600}
-			/>
+			<span>
+				<TextGenerateEffect text="See how" delay={400} />
+				<strong class="flip-system">
+					<FlipWords words={systems} interval={2200} paused={!onScreen} />
+				</strong>
+				<TextGenerateEffect text={descriptionRest} delay={600} />
+			</span>
+			<!-- the longest name can add a line, so an invisible copy reserves its height -->
+			<span class="description-sizer" aria-hidden="true">
+				See how <strong>{longestSystem}</strong>
+				{descriptionRest}
+			</span>
 		</p>
 
 		<!-- CTA buttons -->
@@ -223,7 +259,7 @@
 				<div class="preview-card-inner">
 					<span class="preview-system">Workday</span>
 					<span class="preview-score score-high">
-						<NumberFlow value={mockWorkday} />
+						{@render mockScore(mockWorkday)}
 					</span>
 				</div>
 			</MovingBorder>
@@ -231,7 +267,7 @@
 				<div class="preview-card-inner">
 					<span class="preview-system">Taleo</span>
 					<span class="preview-score score-mid">
-						<NumberFlow value={mockTaleo} />
+						{@render mockScore(mockTaleo)}
 					</span>
 				</div>
 			</MovingBorder>
@@ -239,7 +275,7 @@
 				<div class="preview-card-inner">
 					<span class="preview-system">Greenhouse</span>
 					<span class="preview-score score-high">
-						<NumberFlow value={mockGreenhouse} />
+						{@render mockScore(mockGreenhouse)}
 					</span>
 				</div>
 			</MovingBorder>
@@ -287,6 +323,12 @@
 		justify-content: center;
 		padding: 7rem 2rem 5rem;
 		overflow: hidden;
+	}
+
+	.hero.away :global(*),
+	.hero.away :global(*::before),
+	.hero.away :global(*::after) {
+		animation-play-state: paused;
 	}
 
 	/* animated mesh gradient orbs for the background */
@@ -507,9 +549,23 @@
 	.hero-description {
 		font-size: clamp(1.05rem, 2vw, 1.3rem);
 		color: var(--text-secondary);
-		max-width: 760px;
+		/* the longest name needs 774px to stay on two lines */
+		max-width: 780px;
 		margin: 0 auto 2.5rem;
 		line-height: 1.7;
+		display: grid;
+	}
+
+	.hero-description > span {
+		grid-area: 1 / 1;
+	}
+
+	.description-sizer {
+		visibility: hidden;
+	}
+
+	.description-sizer strong {
+		font-weight: 700;
 	}
 
 	.flip-system {
@@ -614,6 +670,13 @@
 		font-size: 1.35rem;
 		font-weight: 800;
 		font-variant-numeric: tabular-nums;
+	}
+
+	/* same box as number-flow, so the swap after hydration moves nothing */
+	.flow-fallback {
+		display: inline-block;
+		line-height: 1;
+		padding: calc(round(nearest, 0.125em, 1px) * 2) 0;
 	}
 
 	.score-high {

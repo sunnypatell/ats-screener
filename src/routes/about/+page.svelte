@@ -140,7 +140,8 @@
 					<p>
 						You upload your resume (personal info, work history, contact details) to a random
 						website. Where does that data go? Who has access? ATS Screener parses your files
-						entirely client-side. Only extracted text is sent to Google Gemini for AI scoring.
+						entirely client-side. Only extracted text is sent to an AI provider (Google Gemini, or
+						Groq as a fallback) for scoring.
 					</p>
 				</div>
 				<div class="problem-card">
@@ -214,8 +215,9 @@
 						<h3>Client-Side First</h3>
 						<p>
 							Resume parsing (PDF/DOCX text extraction, section detection, entity extraction)
-							happens entirely in your browser via Web Workers. Only the extracted text is sent to
-							Google Gemini for scoring. Your resume files never touch any server.
+							happens entirely in your browser. Only the extracted text is sent to an AI provider
+							(Google Gemini, or Groq as a fallback) for scoring. Your resume files never touch any
+							server.
 						</p>
 					</div>
 				</div>
@@ -230,10 +232,9 @@
 				<div class="tech-card">
 					<h4>Frontend</h4>
 					<ul>
-						<li>SvelteKit 5 (Svelte 5 runes)</li>
+						<li>SvelteKit 2 (Svelte 5 runes)</li>
 						<li>Scoped CSS + CSS custom properties</li>
-						<li>Motion.dev for animations</li>
-						<li>Bits UI for accessible primitives</li>
+						<li>Hand-written Svelte and CSS animations</li>
 					</ul>
 				</div>
 				<div class="tech-card">

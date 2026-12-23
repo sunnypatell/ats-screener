@@ -1,24 +1,47 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { prefersReducedMotion } from '$lib/a11y';
 
 	let {
 		phrases,
+		paused = false,
 		class: className = ''
 	}: {
 		phrases: string[];
+		paused?: boolean;
 		class?: string;
 	} = $props();
 
 	const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
 
-	let displayText = $state('');
+	// zero-width space reserves the line, so the first phrase doesn't push the hero down
+	let displayText = $state('\u200b');
+
+	// the step waiting for `paused` to clear
+	let parked: (() => void) | null = null;
+	let frame: number;
+
+	function schedule(step: () => void) {
+		if (paused) parked = step;
+		else frame = requestAnimationFrame(step);
+	}
+
+	$effect(() => {
+		if (paused || !parked) return;
+		schedule(parked);
+		parked = null;
+	});
 
 	function scramble(text: string): string {
 		return text.replace(/[^ ]/g, () => chars[Math.floor(Math.random() * chars.length)]);
 	}
 
 	onMount(() => {
-		let frame: number;
+		if (prefersReducedMotion()) {
+			displayText = phrases[0];
+			return;
+		}
+
 		let timeout: ReturnType<typeof setTimeout>;
 		let cancelled = false;
 
@@ -66,7 +89,7 @@
 				displayText = result;
 
 				if (revealedCount < target.length) {
-					frame = requestAnimationFrame(animate);
+					schedule(animate);
 				} else {
 					// hold the revealed text for a moment, then scramble out and move to next
 					const holdTime = 1500;
@@ -77,7 +100,7 @@
 				}
 			};
 
-			frame = requestAnimationFrame(animate);
+			schedule(animate);
 		}
 
 		function scrambleOut(text: string, phraseIdx: number) {
@@ -112,7 +135,7 @@
 				displayText = result;
 
 				if (hiddenCount < nonSpaceChars + (text.length - nonSpaceChars)) {
-					frame = requestAnimationFrame(animate);
+					schedule(animate);
 				} else {
 					// brief pause then start next phrase
 					timeout = setTimeout(() => {
@@ -123,7 +146,7 @@
 				}
 			};
 
-			frame = requestAnimationFrame(animate);
+			schedule(animate);
 		}
 
 		// start after initial delay
@@ -139,7 +162,9 @@
 	});
 </script>
 
-<span class="encrypted-text {className}">{displayText}</span>
+<!-- the scramble is noise to a screen reader, so it gets the plain phrase instead -->
+<span class="sr-only">{phrases[0]}</span>
+<span class="encrypted-text {className}" aria-hidden="true">{displayText}</span>
 
 <style>
 	.encrypted-text {

@@ -1,30 +1,38 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { prefersReducedMotion } from '$lib/a11y';
 
 	// cycles through an array of words with a smooth flip animation
 	let {
 		words,
 		interval = 2000,
+		paused = false,
 		class: className = ''
 	}: {
 		words: string[];
 		interval?: number;
+		paused?: boolean;
 		class?: string;
 	} = $props();
 
 	let activeIndex = $state(0);
 	let animating = $state(false);
 
-	onMount(() => {
+	$effect(() => {
+		if (paused || prefersReducedMotion()) return;
+		let swap: ReturnType<typeof setTimeout>;
 		const timer = setInterval(() => {
 			// trigger exit animation
 			animating = true;
-			setTimeout(() => {
+			swap = setTimeout(() => {
 				activeIndex = (activeIndex + 1) % words.length;
 				animating = false;
 			}, 300);
 		}, interval);
-		return () => clearInterval(timer);
+		return () => {
+			clearInterval(timer);
+			clearTimeout(swap);
+			animating = false;
+		};
 	});
 </script>
 
