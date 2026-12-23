@@ -11,6 +11,13 @@
 		'application/pdf',
 		'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 	];
+	// reported by systems without a pdf or docx handler, the extension decides then
+	const UNKNOWN_TYPES = ['', 'application/octet-stream'];
+
+	function isAccepted({ type, name }: File): boolean {
+		if (UNKNOWN_TYPES.includes(type)) return /\.(pdf|docx)$/i.test(name);
+		return ACCEPTED_TYPES.includes(type);
+	}
 
 	function handleDragOver(e: DragEvent) {
 		e.preventDefault();
@@ -31,12 +38,14 @@
 	function handleFileSelect(e: Event) {
 		const input = e.target as HTMLInputElement;
 		const file = input.files?.[0];
+		// chrome and safari fire no change event when the same path is picked again
+		input.value = '';
 		if (file) validateAndSetFile(file);
 	}
 
 	// validates type + size before passing to the store
 	function validateAndSetFile(file: File) {
-		if (!ACCEPTED_TYPES.includes(file.type)) {
+		if (!isAccepted(file)) {
 			resumeStore.setError('Please upload a PDF or DOCX file.');
 			return;
 		}
@@ -88,6 +97,8 @@
 		accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 		onchange={handleFileSelect}
 		class="visually-hidden"
+		tabindex="-1"
+		aria-hidden="true"
 	/>
 
 	{#if resumeStore.file}
@@ -138,12 +149,6 @@
 					<polyline points="20,6 9,17 4,12" />
 				</svg>
 			</div>
-		</div>
-	{:else if resumeStore.isParsing}
-		<div class="parsing">
-			<div class="spinner"></div>
-			<p class="parsing-text">Parsing Your Resume...</p>
-			<p class="parsing-hint">Extracting text, sections, and metadata</p>
 		</div>
 	{:else}
 		<div class="upload-prompt">
@@ -323,38 +328,6 @@
 
 	.file-check {
 		color: #22c55e;
-	}
-
-	.parsing {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.75rem;
-	}
-
-	.parsing-text {
-		font-weight: 600;
-		color: var(--text-primary);
-	}
-
-	.parsing-hint {
-		font-size: 0.85rem;
-		color: var(--text-tertiary);
-	}
-
-	.spinner {
-		width: 32px;
-		height: 32px;
-		border: 3px solid var(--glass-border);
-		border-top-color: var(--accent-cyan);
-		border-radius: 50%;
-		animation: spin 0.8s linear infinite;
-	}
-
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
 	}
 
 	.error {

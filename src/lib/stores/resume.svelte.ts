@@ -1,4 +1,3 @@
-import { parseResumeText } from '$engine/parser';
 import type { ParsedResume, ParseResult } from '$engine/parser/types';
 
 // tracks uploaded file, parsed data, and parsing status
@@ -23,6 +22,8 @@ class ResumeStore {
 	setFile(file: File) {
 		this.file = file;
 		this.parseResult = null;
+		// an older parse may still be running, its caller drops the result
+		this.isParsing = false;
 		this.error = null;
 	}
 
@@ -39,18 +40,11 @@ class ResumeStore {
 		}
 	}
 
-	// alternate to setFile + parse: accepts pasted resume text directly,
-	// runs parseResumeText synchronously, and populates parseResult so the
-	// downstream scoring path is identical to the file-based flow.
-	setText(text: string) {
+	// alternate to setFile + parse: takes the result of parseResumeText on pasted text
+	setText(result: ParseResult) {
 		this.file = null;
 		this.error = null;
-		const result = parseResumeText(text);
-		this.parseResult = result;
-		this.isParsing = false;
-		if (!result.success) {
-			this.error = result.errors.join('; ');
-		}
+		this.finishParsing(result);
 	}
 
 	setError(message: string) {
