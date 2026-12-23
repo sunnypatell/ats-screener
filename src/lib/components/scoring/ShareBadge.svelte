@@ -6,6 +6,7 @@
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let badgeSvgEl: SVGSVGElement | undefined = $state();
+	let dialogEl: HTMLDivElement | undefined = $state();
 
 	const avgScore = $derived(scoresStore.averageScore);
 	const passCount = $derived(scoresStore.passingCount);
@@ -14,7 +15,10 @@
 	const displayName = $derived(authStore.displayName || 'Resume Candidate');
 
 	const scanDate = $derived(
-		new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+		new Date(scoresStore.scannedAt ?? Date.now()).toLocaleDateString('en-US', {
+			month: 'long',
+			year: 'numeric'
+		})
 	);
 	const modeLabel = $derived(mode === 'targeted' ? 'Targeted Scoring' : 'General Readiness');
 
@@ -75,12 +79,24 @@
 		if (e.target === e.currentTarget) close();
 	}
 
+	// on window, not the overlay: the copy fallback drops focus to <body>
 	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') close();
+		if (!dialogEl) return;
+		if (e.key === 'Escape') {
+			close();
+		} else if (e.key === 'Tab') {
+			// every step by hand: safari's own tab skips buttons and leaves the dialog
+			e.preventDefault();
+			const buttons = [...dialogEl.querySelectorAll('button')];
+			const i = buttons.findIndex((b) => b === document.activeElement);
+			buttons.at(e.shiftKey ? Math.max(i, 0) - 1 : (i + 1) % buttons.length)?.focus();
+		}
 	}
 
 	function autoFocus(node: HTMLElement) {
+		const opener = document.activeElement as HTMLElement | null;
 		node.focus();
+		return { destroy: () => opener?.focus({ preventScroll: true }) };
 	}
 
 	function downloadBadge() {
@@ -136,7 +152,7 @@
 	}
 
 	function addToLinkedInProfile() {
-		const d = new Date();
+		const d = new Date(scoresStore.scannedAt ?? Date.now());
 		const year = d.getFullYear();
 		const month = d.getMonth() + 1;
 		const url = `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=${encodeURIComponent('ATS Screening Report')}&organizationName=${encodeURIComponent('ATS Screener')}&issueYear=${year}&issueMonth=${month}&certUrl=${encodeURIComponent('https://ats-screener.vercel.app')}`;
@@ -144,16 +160,18 @@
 	}
 </script>
 
+<svelte:window onkeydown={handleKeydown} />
+
 {#if open}
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div
-		class="badge-overlay"
-		onclick={handleBackdropClick}
-		onkeydown={handleKeydown}
-		tabindex="-1"
-		use:autoFocus
-	>
-		<div class="badge-dialog" role="dialog" aria-label="Share badge">
+	<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+	<div class="badge-overlay" onclick={handleBackdropClick} tabindex="-1" use:autoFocus>
+		<div
+			class="badge-dialog"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Share badge"
+			bind:this={dialogEl}
+		>
 			<button class="close-btn" onclick={close} aria-label="Close">
 				<svg
 					width="18"
