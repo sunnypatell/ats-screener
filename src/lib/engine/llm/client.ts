@@ -1,7 +1,5 @@
 import type { ScoreResult, Suggestion, StructuredSuggestion } from '$engine/scorer/types';
 import { canonicalSystem } from '$engine/scorer/system-name';
-import type { LLMAnalysis, LLMRequestPayload, LLMResponse } from './types';
-import { generateFallbackAnalysis } from './fallback';
 import { logger } from '$lib/log';
 
 const CLIENT_TIMEOUT_MS = 65_000;
@@ -13,6 +11,8 @@ const CLIENT_TIMEOUT_MS = 65_000;
 export type ScoreLLMResult =
 	| { status: 'ok'; results: ScoreResult[]; provider: string; fallback: boolean }
 	| { status: 'error' }
+	// ldap session expired; the page re-runs its guard instead of scoring by rules
+	| { status: 'unauthenticated' }
 	| { status: 'rate_limited'; retryAfterSec: number }
 	| { status: 'cancelled' };
 
@@ -59,7 +59,7 @@ export async function scoreLLM(
 							: 60;
 				return { status: 'rate_limited', retryAfterSec };
 			}
-			return { status: 'error' };
+			return { status: response.status === 401 ? 'unauthenticated' : 'error' };
 		}
 
 		const data = await response.json();
@@ -175,43 +175,4 @@ function normalizeStructuredSuggestion(raw: Record<string, unknown>): Structured
 		impact,
 		platforms: toStringArray(raw.platforms)
 	};
-}
-
-// legacy function for JD analysis and semantic matching
-export async function analyzWithLLM(payload: LLMRequestPayload): Promise<LLMResponse> {
-	try {
-		const controller = new AbortController();
-		const timeout = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
-
-		const response = await fetch('/api/analyze', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(payload),
-			signal: controller.signal
-		});
-
-		clearTimeout(timeout);
-
-		if (!response.ok) {
-			if (response.status === 429) {
-				return {
-					success: true,
-					data: generateFallbackAnalysis(payload),
-					error: null,
-					fallback: true
-				};
-			}
-			throw new Error(`API error: ${response.status}`);
-		}
-
-		const data: LLMAnalysis = await response.json();
-		return { success: true, data, error: null, fallback: false };
-	} catch (error) {
-		return {
-			success: true,
-			data: generateFallbackAnalysis(payload),
-			error: error instanceof Error ? error.message : 'unknown error',
-			fallback: true
-		};
-	}
 }
