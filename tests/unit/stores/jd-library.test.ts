@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // the store reads browser from $app/environment. force it true so the
 // localStorage path runs instead of bailing at the browser guard.
 vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$env/dynamic/public', () => ({ env: {} }));
 
 // silence $lib/log warn calls so test output stays clean
 vi.mock('../../../src/lib/log', () => ({
@@ -52,7 +53,7 @@ describe('save', () => {
 		store.save('My Label', '  Senior Engineer at Acme Corp  ');
 		const entries = store.list;
 		expect(entries).toHaveLength(1);
-		expect(entries[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		expect(entries[0].id).toBeTruthy();
 		expect(entries[0].label).toBe('My Label');
 		expect(entries[0].content).toBe('Senior Engineer at Acme Corp');
 		expect(new Date(entries[0].savedAt).toISOString()).toBe(entries[0].savedAt);
@@ -169,6 +170,66 @@ describe('localStorage persistence', () => {
 		const fresh = await makeStore();
 		expect(fresh.list).toHaveLength(1);
 		expect(fresh.list[0].label).toBe('Seeded Entry');
+	});
+
+	// the only reader in the app is a $derived, where writing state throws
+	it('is readable from a $derived, and a save keeps what was stored', async () => {
+		seedStorage([{ id: 'old', label: 'Old', content: 'x', savedAt: '' }]);
+		const store = await makeStore();
+		const { derive } = await import('./derive.svelte');
+		const labels = derive(() => store.list.map((e) => e.label));
+		expect(labels()).toEqual(['Old']);
+		store.save('New', 'content');
+		expect(labels()).toEqual(['New', 'Old']);
+		expect(JSON.parse(localStorage.getItem('ats_jd_library')!)).toHaveLength(2);
+	});
+
+	it('keeps what another tab saved since this one loaded', async () => {
+		const store = await makeStore();
+		seedStorage([{ id: 'other', label: 'Other tab', content: 'x', savedAt: '' }]);
+		store.save('Mine', 'content');
+		expect(store.list.map((e) => e.label)).toEqual(['Mine', 'Other tab']);
+	});
+
+	it('keeps one list per account, and shows a change of account at once', async () => {
+		const store = await makeStore();
+		const { authStore } = await import('../../../src/lib/stores/auth.svelte');
+		const { derive } = await import('./derive.svelte');
+		const labels = derive(() => store.list.map((e) => e.label));
+		const signIn = (uid: string | null) => (authStore.user = (uid ? { uid } : null) as never);
+
+		signIn('ada');
+		store.save('For Ada', 'content');
+		expect(labels()).toEqual(['For Ada']);
+		signIn('bob');
+		expect(labels()).toEqual([]);
+		store.save('For Bob', 'content');
+		signIn(null);
+		expect(labels()).toEqual([]);
+
+		authStore.user = null;
+		authStore.hydrateFromServer({
+			authMode: 'ldap',
+			user: { sub: 'guid-1', name: 'Cy', email: '', groups: [] }
+		});
+		expect(labels()).toEqual([]);
+		store.save('For Cy', 'content');
+		authStore.hydrateFromServer({ authMode: 'ldap', user: null });
+		expect(labels()).toEqual([]);
+
+		authStore.mode = 'firebase';
+		signIn('ada');
+		expect(labels()).toEqual(['For Ada']);
+		localStorage.clear();
+	});
+
+	it('works without crypto.randomUUID, which plain http does not have', async () => {
+		vi.stubGlobal('crypto', {});
+		const store = await makeStore();
+		store.save('One', 'content');
+		store.save('Two', 'content');
+		vi.unstubAllGlobals();
+		expect(new Set(store.list.map((e) => e.id)).size).toBe(2);
 	});
 
 	it('persists removal to localStorage', async () => {

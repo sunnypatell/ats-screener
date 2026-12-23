@@ -2,18 +2,21 @@
 	import { authStore } from '$stores/auth.svelte';
 	import { scoresStore } from '$stores/scores.svelte';
 	import { resumeStore } from '$stores/resume.svelte';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 
 	let open = $state(false);
+	let buttonEl: HTMLButtonElement;
 
 	function handleSignOut() {
 		// on a shared machine the next person to sign in would otherwise see this user's resume
 		scoresStore.reset();
 		scoresStore.scanHistory = [];
 		resumeStore.reset();
-		authStore.signOut();
+		const signedOut = authStore.signOut();
 		open = false;
-		goto('/');
+		const home = goto('/');
+		// ldap guards read the user kit still holds. waits for goto, which invalidating would cancel
+		if (authStore.mode === 'ldap') Promise.all([signedOut, home]).then(invalidateAll);
 	}
 
 	function handleClickOutside(e: MouseEvent) {
@@ -22,12 +25,29 @@
 			open = false;
 		}
 	}
+
+	function handleKeydown(e: KeyboardEvent) {
+		if (!open || e.key !== 'Escape') return;
+		open = false;
+		buttonEl.focus();
+	}
+
+	// tabbing out of the menu closes it. a null target is a mouse press, handled above
+	function handleFocusOut(e: FocusEvent & { currentTarget: HTMLElement }) {
+		if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) open = false;
+	}
 </script>
 
-<svelte:window onclick={handleClickOutside} />
+<svelte:window onclick={handleClickOutside} onkeydown={handleKeydown} />
 
-<div class="user-menu">
-	<button class="avatar-btn" onclick={() => (open = !open)} aria-label="User menu">
+<div class="user-menu" onfocusout={handleFocusOut}>
+	<button
+		class="avatar-btn"
+		bind:this={buttonEl}
+		onclick={() => (open = !open)}
+		aria-label="User menu"
+		aria-expanded={open}
+	>
 		{#if authStore.photoURL}
 			<img
 				src={authStore.photoURL}

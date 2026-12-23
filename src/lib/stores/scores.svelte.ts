@@ -16,6 +16,11 @@ const MAX_HISTORY = 5;
 // fit per `jd-library.svelte.ts` precedent and best-practice guidance.
 const LOCAL_HISTORY_KEY = 'ats_local_scan_history_v1';
 
+// ldap users have no firestore account, even when firebase is configured too
+function usesLocalHistory(): boolean {
+	return !firebaseConfigured || authStore.mode === 'ldap';
+}
+
 // in ldap self-host mode the local bucket is namespaced by the signed-in AD
 // user's stable subject (objectGUID) so two users sharing a browser don't see
 // each other's history. anonymous 'none' mode keeps the bare legacy key, so the
@@ -97,6 +102,7 @@ class ScoresStore {
 	// true when the dashboard is showing a snapshot loaded from history
 	// (suppresses the "you went from X to Y" comparison band)
 	isFromHistory = $state(false);
+	historyFileName = $state<string | null>(null);
 	// captured at startScoring time so the comparison band stays correct during
 	// the ~1s race between finishScoring (results visible) and saveToHistory's
 	// async reload (which would otherwise leave scanHistory[1] pointing at the
@@ -187,7 +193,7 @@ class ScoresStore {
 		if (!browser) return;
 
 		// self-host path: read from localStorage and return synchronously.
-		if (!firebaseConfigured) {
+		if (usesLocalHistory()) {
 			this.historyLoading = true;
 			this.scanHistory = readLocalHistory().slice(0, MAX_HISTORY);
 			this.historyLoading = false;
@@ -196,15 +202,17 @@ class ScoresStore {
 
 		if (!authStore.isAuthenticated || !authStore.user) return;
 
+		const { uid } = authStore.user;
+		let entries: ScanHistoryEntry[] = [];
 		this.historyLoading = true;
 		try {
 			const { db } = await getFirebase();
 			const { collection, query, orderBy, limit, getDocs } = await import('firebase/firestore');
-			const scansRef = collection(db, 'users', authStore.user.uid, 'scans');
+			const scansRef = collection(db, 'users', uid, 'scans');
 			const q = query(scansRef, orderBy('timestamp', 'desc'), limit(MAX_HISTORY));
 			const snapshot = await getDocs(q);
 
-			this.scanHistory = snapshot.docs.map((d) => ({
+			entries = snapshot.docs.map((d) => ({
 				id: d.id,
 				...(d.data() as Omit<ScanHistoryEntry, 'id'>)
 			}));
@@ -212,10 +220,11 @@ class ScoresStore {
 			logger.warn('history.load_failed', {
 				error: err instanceof Error ? err.message : String(err)
 			});
-			this.scanHistory = [];
-		} finally {
-			this.historyLoading = false;
 		}
+		// signed out or switched accounts meanwhile, the list belongs to someone else now
+		if (authStore.user?.uid !== uid) return;
+		this.scanHistory = entries;
+		this.historyLoading = false;
 	}
 
 	// save scan results. self-host writes to localStorage, hosted writes to
@@ -229,7 +238,7 @@ class ScoresStore {
 		// self-host path: localStorage only, no firestore round trip, no
 		// scan_logs telemetry (scan_logs is an admin-visibility feature for
 		// the hosted instance, not user-facing).
-		if (!firebaseConfigured) {
+		if (usesLocalHistory()) {
 			const entry: ScanHistoryEntry = {
 				id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
 				timestamp: new Date().toISOString(),
@@ -255,8 +264,7 @@ class ScoresStore {
 		try {
 			const uid = authStore.user.uid;
 			const { db } = await getFirebase();
-			const { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } =
-				await import('firebase/firestore');
+			const { collection, addDoc } = await import('firebase/firestore');
 			const scansRef = collection(db, 'users', uid, 'scans');
 			const entry: Omit<ScanHistoryEntry, 'id'> = {
 				timestamp: new Date().toISOString(),
@@ -277,24 +285,34 @@ class ScoresStore {
 			// write to top-level scan_logs for admin visibility
 			this.writeScanLog(sanitized, uid);
 
-			// prune old scans beyond the cap (one query, deletes only the overflow)
-			const allScansQuery = query(scansRef, orderBy('timestamp', 'desc'));
-			const allSnap = await getDocs(allScansQuery);
-			if (allSnap.size > MAX_HISTORY) {
-				const toDelete = allSnap.docs.slice(MAX_HISTORY);
-				for (const d of toDelete) {
-					await deleteDoc(doc(db, 'users', uid, 'scans', d.id));
-				}
-			}
-
-			// mutate local history in place rather than re-reading. firestore round
-			// trip avoided: 1 read query per scan saved, which is the difference
-			// between staying inside spark free tier (50k reads/day) and blowing it
-			// past 50k users. on next cold start loadHistory pulls the canonical set.
+			if (authStore.user?.uid !== uid) return;
 			const newEntry: ScanHistoryEntry = { id: docRef.id, ...sanitized };
-			this.scanHistory = [newEntry, ...this.scanHistory].slice(0, MAX_HISTORY);
+			// a load during the write lists it already. twice would crash /history and prune one too many
+			const others = this.scanHistory.filter((e) => e.id !== docRef.id);
+			this.scanHistory = [newEntry, ...others].slice(0, MAX_HISTORY);
+			await this.pruneHistory(uid);
 		} catch (err) {
 			logger.error('history.save_failed', {
+				error: err instanceof Error ? err.message : String(err)
+			});
+		}
+	}
+
+	// deletes the scans older than the last one listed. a list that is not full yet has none
+	private async pruneHistory(uid: string) {
+		const oldestKept = this.scanHistory[MAX_HISTORY - 1]?.timestamp;
+		if (!oldestKept) return;
+		try {
+			const { db } = await getFirebase();
+			const { collection, getDocs, deleteDoc, query, orderBy, startAfter } =
+				await import('firebase/firestore');
+			const scansRef = collection(db, 'users', uid, 'scans');
+			const overflow = await getDocs(
+				query(scansRef, orderBy('timestamp', 'desc'), startAfter(oldestKept))
+			);
+			for (const d of overflow.docs) await deleteDoc(d.ref);
+		} catch (err) {
+			logger.warn('history.prune_failed', {
 				error: err instanceof Error ? err.message : String(err)
 			});
 		}
@@ -333,7 +351,7 @@ class ScoresStore {
 		if (!browser) return;
 
 		// self-host path: clear the localStorage bucket and reset in-memory.
-		if (!firebaseConfigured) {
+		if (usesLocalHistory()) {
 			clearLocalHistory();
 			this.scanHistory = [];
 			return;
@@ -341,15 +359,16 @@ class ScoresStore {
 
 		if (!authStore.isAuthenticated || !authStore.user) return;
 
+		const { uid } = authStore.user;
 		try {
 			const { db } = await getFirebase();
 			const { collection, getDocs, deleteDoc } = await import('firebase/firestore');
-			const scansRef = collection(db, 'users', authStore.user.uid, 'scans');
+			const scansRef = collection(db, 'users', uid, 'scans');
 			const snapshot = await getDocs(scansRef);
 			for (const d of snapshot.docs) {
 				await deleteDoc(d.ref);
 			}
-			this.scanHistory = [];
+			if (authStore.user?.uid === uid) this.scanHistory = [];
 		} catch (err) {
 			logger.warn('history.clear_failed', {
 				error: err instanceof Error ? err.message : String(err)
@@ -370,6 +389,7 @@ class ScoresStore {
 		this.llmFallback = false;
 		this.llmRetryAtMs = null;
 		this.isFromHistory = true;
+		this.historyFileName = entry.fileName ?? null;
 		this.previousScanForComparison = null;
 		this.error = null;
 	}

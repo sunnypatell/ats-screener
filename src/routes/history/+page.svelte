@@ -56,7 +56,10 @@
 
 	function clearSelection() {
 		selectedEntry = null;
+		// reset also empties the job description box on /scanner
+		const jd = scoresStore.jobDescription;
 		scoresStore.reset();
+		scoresStore.setJobDescription(jd);
 	}
 
 	async function handleClear() {
@@ -87,7 +90,7 @@
 		     redirected to /login via the $effect above. -->
 	{:else if !authStore.disabled && !authStore.isAuthenticated}
 		<!-- redirect happens via $effect -->
-	{:else if selectedEntry}
+	{:else if selectedEntry && scoresStore.isFromHistory}
 		<!-- viewing a specific scan's results -->
 		<div class="content">
 			<button class="back-btn" onclick={clearSelection}>
@@ -114,9 +117,7 @@
 				</div>
 			</div>
 
-			<ScoreDashboard
-				showResumeStats={!!resumeStore.file && resumeStore.file.name === selectedEntry.fileName}
-			/>
+			<ScoreDashboard showResumeStats={resumeStore.file?.name === scoresStore.historyFileName} />
 		</div>
 	{:else}
 		<!-- history list -->

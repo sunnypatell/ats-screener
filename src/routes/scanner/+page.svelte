@@ -9,6 +9,9 @@
 	import { resumeStore } from '$stores/resume.svelte';
 	import { scoresStore } from '$stores/scores.svelte';
 	import { authStore } from '$stores/auth.svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { parseResume, parseResumeText } from '$engine/parser';
+	import type { ParsedResume } from '$engine/parser/types';
 	import type { ScoringInput } from '$engine/scorer/types';
 
 	// load history once the user is allowed to use the scanner. authenticated
@@ -27,6 +30,14 @@
 	// component-local buffer for the paste-resume-text textarea
 	let pastedText = $state('');
 
+	// the page stays open when another tab switches the account, one user's text must not
+	const userId = $derived(authStore.ldapSub ?? authStore.user?.uid);
+	$effect(() => {
+		void userId;
+		pastedText = '';
+		hasScanned = false;
+	});
+
 	// if results are loaded from history, show the dashboard
 	$effect(() => {
 		if (scoresStore.hasResults) hasScanned = true;
@@ -37,24 +48,23 @@
 
 	// triggered when the user uploads a file via ResumeUploader
 	// runs the parser immediately so results are ready when they hit "scan"
-	async function handleFileReady() {
-		if (!resumeStore.file) return;
-
+	async function handleFileReady(file: File) {
 		resumeStore.startParsing();
 		try {
-			// dynamic import: pdfjs-dist + parser only loaded when user uploads a file
-			const { parseResume } = await import('$engine/parser');
-			const result = await parseResume(resumeStore.file);
+			// pdfjs and mammoth are only loaded inside parseResume
+			const result = await parseResume(file);
+			// replaced, pasted over or signed out while this one was parsing
+			if (resumeStore.file !== file) return;
 			resumeStore.finishParsing(result);
 		} catch (err) {
+			if (resumeStore.file !== file) return;
 			const msg = err instanceof Error ? err.message : 'failed to parse resume';
 			resumeStore.setError(msg);
 		}
 	}
 
 	// builds the ScoringInput from parsed resume data
-	function buildScoringInput(): ScoringInput {
-		const resume = resumeStore.resume!;
+	function buildScoringInput(resume: ParsedResume, jobDescription?: string): ScoringInput {
 		return {
 			resumeText: resume.rawText,
 			resumeSkills: resume.skills,
@@ -67,8 +77,7 @@
 			hasImages: resume.metadata.hasImages,
 			pageCount: resume.metadata.pageCount,
 			wordCount: resume.metadata.wordCount,
-			// only pass JD if user actually typed something
-			jobDescription: scoresStore.hasJobDescription ? scoresStore.jobDescription : undefined
+			jobDescription
 		};
 	}
 
@@ -81,7 +90,9 @@
 		const signal = scoresStore.startScoring();
 
 		try {
+			// read once: the file and the job description stay editable while the scan runs
 			const resume = resumeStore.resume!;
+			const fileName = resumeStore.file?.name;
 			const jd = scoresStore.hasJobDescription ? scoresStore.jobDescription : undefined;
 
 			// dynamic import: LLM client only loaded when scoring starts
@@ -92,17 +103,22 @@
 			if (llmResult.status === 'cancelled' || signal.aborted) return;
 
 			if (llmResult.status === 'ok' && llmResult.results.length > 0) {
-				scoresStore.finishScoring(llmResult.results, resumeStore.file?.name);
+				scoresStore.finishScoring(llmResult.results, fileName);
 				scoresStore.setFallback(false);
 				return;
 			}
 
+			// expired ldap session: re-running the page guard sends the user to /login
+			if (llmResult.status === 'unauthenticated' && authStore.mode === 'ldap') {
+				await invalidateAll();
+				if (signal.aborted) return;
+			}
+
 			// all LLM providers failed (or rate-limited), fall back to deterministic rule-based scoring
 			const { scoreResume } = await import('$engine/scorer/engine');
-			const input = buildScoringInput();
-			const results = scoreResume(input);
+			const results = scoreResume(buildScoringInput(resume, jd));
 			if (signal.aborted) return;
-			scoresStore.finishScoring(results, resumeStore.file?.name);
+			scoresStore.finishScoring(results, fileName);
 			// when rate-limited, surface the retry timestamp so the toast can show a countdown
 			const retryAtMs =
 				llmResult.status === 'rate_limited' ? Date.now() + llmResult.retryAfterSec * 1000 : null;
@@ -123,8 +139,10 @@
 
 	// auto-parse whenever a new file is set
 	$effect(() => {
-		if (resumeStore.file && !resumeStore.isParsing && !resumeStore.parseResult) {
-			handleFileReady();
+		const { file } = resumeStore;
+		// a failed parse waits for the next pick, retrying it here would loop
+		if (file && !resumeStore.isParsing && !resumeStore.parseResult && !resumeStore.error) {
+			handleFileReady(file);
 		}
 	});
 
@@ -143,6 +161,12 @@
 		}
 		return '';
 	});
+
+	// its own region: a rejected upload stays on screen through the next scan and would mask it
+	const uploadAnnouncement = $derived.by(() => {
+		if (resumeStore.error) return `Upload failed: ${resumeStore.error}`;
+		return resumeStore.isReady ? 'Resume parsed. Ready to scan.' : '';
+	});
 </script>
 
 <SeoHead
@@ -157,6 +181,7 @@
 		visually hidden but always present in the accessibility tree.
 	-->
 	<div class="sr-only" role="status">{announcement}</div>
+	<div class="sr-only" role="status">{uploadAnnouncement}</div>
 
 	<!-- subtle background mesh -->
 	<div class="scanner-bg">
@@ -267,8 +292,8 @@
 						alternate input: paste resume text directly. closed by default
 						so the file uploader stays the primary affordance. textarea
 						content lives in component-local $state; the "Use this text"
-						button hands it off to resumeStore.setText which runs the
-						same downstream extraction the file path uses.
+						button runs the same downstream extraction the file path uses
+						and hands the result to resumeStore.setText.
 					-->
 					<details class="paste-block">
 						<summary class="paste-toggle">Or paste resume text instead</summary>
@@ -284,7 +309,7 @@
 								type="button"
 								class="paste-btn"
 								disabled={pastedText.trim().length < 50}
-								onclick={() => resumeStore.setText(pastedText)}
+								onclick={() => resumeStore.setText(parseResumeText(pastedText))}
 							>
 								Use this text
 							</button>
@@ -423,7 +448,10 @@
 				<!-- results section: fades in smoothly after scanning -->
 				{#if hasScanned && scoresStore.hasResults}
 					<section class="results-section">
-						<ScoreDashboard />
+						<ScoreDashboard
+							showResumeStats={!scoresStore.isFromHistory ||
+								resumeStore.file?.name === scoresStore.historyFileName}
+						/>
 					</section>
 				{/if}
 			</div>

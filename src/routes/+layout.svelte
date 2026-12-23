@@ -1,7 +1,10 @@
 <script lang="ts">
 	import '../app.css';
+	import { untrack } from 'svelte';
 	import Navbar from '$components/ui/Navbar.svelte';
 	import { authStore } from '$stores/auth.svelte';
+	import { scoresStore } from '$stores/scores.svelte';
+	import { resumeStore } from '$stores/resume.svelte';
 	import { installErrorReporter } from '$lib/error-reporter';
 	import { installWebVitals } from '$lib/web-vitals';
 
@@ -14,6 +17,20 @@
 	// navigation; SSR renders from the store's constructor defaults.
 	$effect(() => {
 		authStore.hydrateFromServer(data);
+	});
+
+	// another tab can switch the account too. pre, so it runs before a page loads the next history
+	let lastUserId: string | null = null;
+	$effect.pre(() => {
+		const userId = authStore.ldapSub ?? authStore.user?.uid ?? null;
+		if (lastUserId !== null && userId !== lastUserId) {
+			untrack(() => {
+				scoresStore.reset();
+				scoresStore.scanHistory = [];
+				resumeStore.reset();
+			});
+		}
+		lastUserId = userId;
 	});
 
 	// install the sampled client-side error reporter and the web-vitals
