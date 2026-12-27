@@ -78,6 +78,21 @@ describe('checkRateLimit: retention', () => {
 	});
 });
 
+describe('checkRateLimit: memory', () => {
+	it('drops the oldest addresses past MAX_TRACKED', () => {
+		const flood = RATE_LIMIT_CONFIG.MAX_TRACKED + 5;
+		for (let i = 0; i < flood; i++) checkRateLimit(`flood-${i}`);
+		expect(getRateLimitStats()).toMatchObject({
+			minuteMapSize: RATE_LIMIT_CONFIG.MAX_TRACKED,
+			dailyMapSize: RATE_LIMIT_CONFIG.MAX_TRACKED
+		});
+		// a recent one is still counted
+		const recent = `flood-${flood - 3}`;
+		for (let i = 1; i < RATE_LIMIT_CONFIG.MAX_RPM; i++) checkRateLimit(recent);
+		expect(checkRateLimit(recent).allowed).toBe(false);
+	});
+});
+
 describe('checkRateLimit: independence between IPs', () => {
 	it('treats different IPs as independent', () => {
 		const a = uniqueIp();

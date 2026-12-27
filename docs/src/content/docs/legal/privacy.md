@@ -1,11 +1,11 @@
 ---
 title: Privacy and Data Handling
 description: How ATS Screener collects, uses, retains, and protects your data. A non-commercial student portfolio project run from Ontario, Canada, open to users worldwide.
-lastUpdated: 2026-12-23
+lastUpdated: 2026-12-27
 ---
 
 :::note
-Plain language. No legalese. The author is not a lawyer. Last updated 2026-12-23.
+Plain language. No legalese. The author is not a lawyer. Last updated 2026-12-27.
 :::
 
 ## What this is (and what it is not)
@@ -74,6 +74,11 @@ Whether or not a given law strictly applies, we operate as if a baseline of good
 
 The scan log holds no resume text and no job description text. It is not visible to other users.
 
+**Limits**, so one account can't use up the free database for everyone:
+
+- How many scans your account has saved, and when the last one and the current daily count started.
+- If your account uses a Gmail address: a marker with a one-way hash of that address and a date, so the public user count on the landing page counts each person once. The address itself is not in it.
+
 PDF and DOCX parsing happens entirely inside your browser. The binary file itself is never sent over the network.
 
 ## How we process scoring requests
@@ -102,7 +107,8 @@ Account info and scan history are stored in a managed cloud database operated by
 
 - Scan history is capped at your 5 most recent scans. Older scans are deleted automatically on the next save.
 - You can clear all of your scan history at any time from the History page in the app.
-- Account information persists until you ask us to delete your account.
+- Account information and the save count persist until you ask us to delete your account.
+- The user count marker stays after that, so a new account can't be counted twice. Ask and we will remove it as well.
 - Scan log entries are kept until you ask us to delete your account, at which point they are deleted with it.
 - Operational logs (request counts, error codes, response timings, browser security reports with the page url and, for a small sample of visits, page url, browser user agent, error messages and page-speed numbers) are retained briefly by hosting infrastructure for diagnostics and rotate out automatically.
 

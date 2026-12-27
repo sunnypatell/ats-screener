@@ -1,4 +1,6 @@
 import { browser } from '$app/environment';
+import type { User } from 'firebase/auth';
+import type { DocumentReference } from 'firebase/firestore';
 import { env as publicEnv } from '$env/dynamic/public';
 import type { ScoreResult } from '$engine/scorer/types';
 import { firebaseConfigured, getFirebase } from '$lib/firebase';
@@ -7,6 +9,9 @@ import { parseSampleRate, shouldSample } from '$lib/sampling';
 import { authStore } from './auth.svelte';
 
 const MAX_HISTORY = 5;
+// both mirror firestore.rules: saves per account before its day has to be over, and scan size
+const MAX_DAILY_SAVES = 100;
+const MAX_RESULT_BYTES = 100_000;
 
 // self-host history bucket. when firebase is not configured we persist scan
 // history to localStorage under this key (capped at MAX_HISTORY entries,
@@ -76,6 +81,34 @@ function clearLocalHistory(): void {
 // scans logged once traffic ramps.
 const SCAN_LOG_SAMPLE_RATE = parseSampleRate(publicEnv.PUBLIC_SCAN_LOG_SAMPLE_RATE);
 
+// inverted timestamp so newest logs sort first in Firebase Console. the random part keeps two
+// tabs that save in the same millisecond apart
+function scanLogId(uid: string): string {
+	const now = new Date();
+	const inverted = (9999999999999 - now.getTime()).toString().padStart(13, '0');
+	const random = Math.random().toString(36).slice(2, 8);
+	return `0_${inverted}_${now.toISOString().slice(0, 10)}_${uid.slice(0, 6)}_${random}`;
+}
+
+function networkBack(): Promise<unknown> {
+	return Promise.race([
+		new Promise((resolve) => addEventListener('online', resolve, { once: true })),
+		new Promise((resolve) => setTimeout(resolve, 30_000))
+	]);
+}
+
+const errorCode = (err: unknown) => (err as { code?: string } | null)?.code ?? '';
+
+async function deleteScan(ref: DocumentReference): Promise<void> {
+	const { deleteDoc } = await import('firebase/firestore');
+	try {
+		await deleteDoc(ref);
+	} catch (err) {
+		// the rules refuse to delete a scan that another tab already deleted
+		if (errorCode(err) !== 'permission-denied') throw err;
+	}
+}
+
 export interface ScanHistoryEntry {
 	id: string;
 	timestamp: string;
@@ -85,6 +118,27 @@ export interface ScanHistoryEntry {
 	results: ScoreResult[];
 	fileName?: string;
 	jobDescriptionSnippet?: string;
+}
+
+type StoredScan = Omit<ScanHistoryEntry, 'id' | 'results'> & {
+	// a json string since 0.7.1, so the rules can cap its size
+	results: string | ScoreResult[];
+};
+
+// only the keyword lists of a very long job description get past the size the rules allow
+function toStored(results: ScoreResult[]): string {
+	const json = JSON.stringify(results);
+	if (new TextEncoder().encode(json).length <= MAX_RESULT_BYTES) return json;
+	return JSON.stringify(results, (_key, v) => (Array.isArray(v) ? v.slice(0, 200) : v));
+}
+
+function fromStored(slot: string, scan: StoredScan): ScanHistoryEntry {
+	return {
+		...scan,
+		// slots get reused, so the slot alone would pass a new scan off as the one it replaced
+		id: `${slot}-${scan.timestamp}`,
+		results: typeof scan.results === 'string' ? JSON.parse(scan.results) : scan.results
+	};
 }
 
 // tracks ATS scores and job description state
@@ -113,6 +167,9 @@ class ScoresStore {
 	scannedAt = $state<number | null>(null);
 	// the job description the in-flight scan was started with
 	private pendingJD: string | null = null;
+	// saves run one at a time, so several finished offline don't race each other afterwards
+	private saving: Promise<void> = Promise.resolve();
+	private savesListed = 0;
 
 	// in-flight scoring controller; aborted when a new scan starts or the user resets
 	// not exposed as $state - it's plumbing, not view state
@@ -189,7 +246,7 @@ class ScoresStore {
 	// load scan history. firestore for the authenticated user on hosted
 	// builds; localStorage on self-host (no firebase configured). both
 	// return up to MAX_HISTORY entries newest-first.
-	async loadHistory() {
+	async loadHistory(): Promise<void> {
 		if (!browser) return;
 
 		// self-host path: read from localStorage and return synchronously.
@@ -203,6 +260,7 @@ class ScoresStore {
 		if (!authStore.isAuthenticated || !authStore.user) return;
 
 		const { uid } = authStore.user;
+		const { savesListed } = this;
 		let entries: ScanHistoryEntry[] = [];
 		this.historyLoading = true;
 		try {
@@ -212,10 +270,7 @@ class ScoresStore {
 			const q = query(scansRef, orderBy('timestamp', 'desc'), limit(MAX_HISTORY));
 			const snapshot = await getDocs(q);
 
-			entries = snapshot.docs.map((d) => ({
-				id: d.id,
-				...(d.data() as Omit<ScanHistoryEntry, 'id'>)
-			}));
+			entries = snapshot.docs.map((d) => fromStored(d.id, d.data() as StoredScan));
 		} catch (err) {
 			logger.warn('history.load_failed', {
 				error: err instanceof Error ? err.message : String(err)
@@ -223,6 +278,8 @@ class ScoresStore {
 		}
 		// signed out or switched accounts meanwhile, the list belongs to someone else now
 		if (authStore.user?.uid !== uid) return;
+		// a scan saved meanwhile may be missing from what was read
+		if (this.savesListed !== savesListed) return this.loadHistory();
 		this.scanHistory = entries;
 		this.historyLoading = false;
 	}
@@ -262,39 +319,87 @@ class ScoresStore {
 		}
 
 		try {
-			const uid = authStore.user.uid;
-			const { db } = await getFirebase();
-			const { collection, addDoc } = await import('firebase/firestore');
-			const scansRef = collection(db, 'users', uid, 'scans');
-			const entry: Omit<ScanHistoryEntry, 'id'> = {
+			const user = authStore.user;
+			const scan: StoredScan = {
 				timestamp: new Date().toISOString(),
 				mode,
 				averageScore: Math.round(results.reduce((s, r) => s + r.overallScore, 0) / results.length),
 				passingCount: results.filter((r) => r.passesFilter).length,
-				results,
-				...(fileName && { fileName }),
+				results: toStored(results),
+				...(fileName && { fileName: fileName.slice(0, 256) }),
 				...(jobDescription && { jobDescriptionSnippet: jobDescription.slice(0, 200) })
 			};
+			const commit = this.saving.then(() => this.commitScan(user, scan));
+			this.saving = commit.then(
+				() => {},
+				() => {}
+			);
+			const slot = await commit;
+			logger.info('history.saved', { slot });
 
-			// strip undefined values (Firestore rejects them)
-			const sanitized = JSON.parse(JSON.stringify(entry));
-
-			const docRef = await addDoc(scansRef, sanitized);
-			logger.info('history.saved', { docId: docRef.id });
-
-			// write to top-level scan_logs for admin visibility
-			this.writeScanLog(sanitized, uid);
-
-			if (authStore.user?.uid !== uid) return;
-			const newEntry: ScanHistoryEntry = { id: docRef.id, ...sanitized };
+			if (authStore.user?.uid !== user.uid) return;
+			const newEntry = fromStored(slot, scan);
 			// a load during the write lists it already. twice would crash /history and prune one too many
-			const others = this.scanHistory.filter((e) => e.id !== docRef.id);
+			const others = this.scanHistory.filter((e) => e.id !== newEntry.id);
 			this.scanHistory = [newEntry, ...others].slice(0, MAX_HISTORY);
-			await this.pruneHistory(uid);
+			this.savesListed++;
+			await this.pruneHistory(user.uid);
 		} catch (err) {
 			logger.error('history.save_failed', {
 				error: err instanceof Error ? err.message : String(err)
 			});
+		}
+	}
+
+	// writes the scan over the account's oldest slot, with its log entry and one spent save. the
+	// rules only accept the three together, so none of them can be written in a loop
+	private async commitScan(user: User, scan: StoredScan): Promise<string> {
+		const { db } = await getFirebase();
+		const { doc, runTransaction, serverTimestamp } = await import('firebase/firestore');
+		const usageRef = doc(db, 'users', user.uid, 'usage', 'scans');
+		const log = scanLogId(user.uid);
+		const logged = shouldSample(`${user.uid}:${scan.timestamp}`, SCAN_LOG_SAMPLE_RATE);
+		const commit = () =>
+			runTransaction(db, async (tx) => {
+				const usage = (await tx.get(usageRef)).data() as
+					{ total: number; count: number; log?: string } | undefined;
+				// an earlier try did land, only its answer got lost
+				if (usage?.log === log) return String(usage.total % MAX_HISTORY);
+				const total = (usage?.total ?? 0) + 1;
+				const slot = String(total % MAX_HISTORY);
+				// the rules refuse the restart until the last one is a day old
+				const spent =
+					usage && usage.count < MAX_DAILY_SAVES
+						? { count: usage.count + 1 }
+						: { count: 1, since: serverTimestamp() };
+				tx.set(usageRef, { total, log, at: serverTimestamp(), ...spent }, { merge: true });
+				tx.set(doc(db, 'users', user.uid, 'scans', slot), scan);
+				if (logged) {
+					tx.set(doc(db, 'scan_logs', log), {
+						uid: user.uid,
+						email: user.email,
+						displayName: user.displayName?.slice(0, 128) ?? null,
+						fileName: scan.fileName ?? null,
+						mode: scan.mode,
+						averageScore: scan.averageScore,
+						passingCount: scan.passingCount,
+						createdAt: serverTimestamp()
+					});
+				}
+				return slot;
+			});
+		for (let denials = 0; ;) {
+			try {
+				return await commit();
+			} catch (err) {
+				const code = errorCode(err);
+				// losing a race to another tab shows up as a denial, which the sdk doesn't retry
+				if (code === 'permission-denied') {
+					if (++denials > 3) throw err;
+				} else if (!navigator.onLine || ['unavailable', 'deadline-exceeded'].includes(code)) {
+					await networkBack();
+				} else throw err;
+			}
 		}
 	}
 
@@ -304,46 +409,17 @@ class ScoresStore {
 		if (!oldestKept) return;
 		try {
 			const { db } = await getFirebase();
-			const { collection, getDocs, deleteDoc, query, orderBy, startAfter } =
+			const { collection, getDocs, query, orderBy, startAfter } =
 				await import('firebase/firestore');
 			const scansRef = collection(db, 'users', uid, 'scans');
 			const overflow = await getDocs(
 				query(scansRef, orderBy('timestamp', 'desc'), startAfter(oldestKept))
 			);
-			for (const d of overflow.docs) await deleteDoc(d.ref);
+			for (const d of overflow.docs) await deleteScan(d.ref);
 		} catch (err) {
 			logger.warn('history.prune_failed', {
 				error: err instanceof Error ? err.message : String(err)
 			});
-		}
-	}
-
-	/** log scan to top-level scan_logs collection for admin browsing.
-	 * sampled by PUBLIC_SCAN_LOG_SAMPLE_RATE (default 1.0). hashing on
-	 * uid+timestamp keeps the decision deterministic and reproducible.
-	 */
-	private async writeScanLog(entry: Omit<ScanHistoryEntry, 'id'>, uid: string) {
-		if (!shouldSample(`${uid}:${entry.timestamp}`, SCAN_LOG_SAMPLE_RATE)) return;
-		try {
-			const { db } = await getFirebase();
-			const { setDoc, doc, serverTimestamp } = await import('firebase/firestore');
-			const user = authStore.user;
-			const now = new Date();
-			// inverted timestamp so newest logs sort first in Firebase Console
-			const inverted = (9999999999999 - now.getTime()).toString().padStart(13, '0');
-			const docId = `0_${inverted}_${now.toISOString().slice(0, 10)}_${uid.slice(0, 6)}`;
-			await setDoc(doc(db, 'scan_logs', docId), {
-				uid,
-				email: user?.email ?? null,
-				displayName: user?.displayName ?? null,
-				fileName: entry.fileName ?? null,
-				mode: entry.mode,
-				averageScore: entry.averageScore,
-				passingCount: entry.passingCount,
-				createdAt: serverTimestamp()
-			});
-		} catch {
-			// non-critical, don't break the scan flow
 		}
 	}
 
@@ -362,11 +438,11 @@ class ScoresStore {
 		const { uid } = authStore.user;
 		try {
 			const { db } = await getFirebase();
-			const { collection, getDocs, deleteDoc } = await import('firebase/firestore');
+			const { collection, getDocs } = await import('firebase/firestore');
 			const scansRef = collection(db, 'users', uid, 'scans');
 			const snapshot = await getDocs(scansRef);
 			for (const d of snapshot.docs) {
-				await deleteDoc(d.ref);
+				await deleteScan(d.ref);
 			}
 			if (authStore.user?.uid === uid) this.scanHistory = [];
 		} catch (err) {

@@ -144,11 +144,11 @@ class AuthStore {
 		return auth;
 	}
 
-	// connect() for the sign-in actions, which report failures through `error`. the ones that can
-	// create an account wait for firestore too, so no account exists that the counter can't record
-	private async connectOrFail({ newAccount = false } = {}): Promise<Auth> {
+	// connect() for the sign-in actions, which report failures through `error`. google sign-in
+	// waits for firestore too, so no account exists that the counter can't record
+	private async connectOrFail({ counted = false } = {}): Promise<Auth> {
 		try {
-			if (newAccount) await getFirebase();
+			if (counted) await getFirebase();
 			return await this.connect();
 		} catch (err) {
 			this.error = this.getErrorMessage(err);
@@ -164,7 +164,7 @@ class AuthStore {
 			try {
 				const result = await getRedirectResult(auth);
 				if (result && getAdditionalUserInfo(result)?.isNewUser) {
-					this.incrementUserCount();
+					this.incrementUserCount(result.user);
 				}
 			} catch {
 				// non-critical; redirect path is the fallback for popup blockers
@@ -183,14 +183,14 @@ class AuthStore {
 
 	async signInWithGoogle() {
 		this.error = null;
-		const auth = await this.connectOrFail({ newAccount: true });
+		const auth = await this.connectOrFail({ counted: true });
 		const { GoogleAuthProvider, signInWithPopup, signInWithRedirect, getAdditionalUserInfo } =
 			await import('firebase/auth');
 		const provider = new GoogleAuthProvider();
 		try {
 			const result = await signInWithPopup(auth, provider);
 			if (getAdditionalUserInfo(result)?.isNewUser) {
-				this.incrementUserCount();
+				this.incrementUserCount(result.user);
 			}
 		} catch (err) {
 			// if popup fails with an internal SDK error (not a Firebase auth error),
@@ -227,7 +227,7 @@ class AuthStore {
 
 	async signUpWithEmail(email: string, password: string, displayName: string) {
 		this.error = null;
-		const auth = await this.connectOrFail({ newAccount: true });
+		const auth = await this.connectOrFail();
 		const { createUserWithEmailAndPassword, updateProfile, sendEmailVerification } =
 			await import('firebase/auth');
 		try {
@@ -242,8 +242,6 @@ class AuthStore {
 					error: err instanceof Error ? err.message : String(err)
 				});
 			});
-			// new email sign-up is always a new user
-			this.incrementUserCount();
 		} catch (err) {
 			this.error = this.getErrorMessage(err);
 			throw err;
@@ -298,14 +296,23 @@ class AuthStore {
 		this.error = null;
 	}
 
-	private async incrementUserCount() {
-		const { db } = await getFirebase();
-		const { doc, updateDoc, increment } = await import('firebase/firestore');
-		updateDoc(doc(db, 'stats', 'public'), {
-			userCount: increment(1)
-		}).catch(() => {
+	// the rules accept one bump per gmail mailbox, and only together with its marker. other
+	// addresses can be made by a script, so they don't count
+	private async incrementUserCount(user: User) {
+		const mailbox = user.email?.toLowerCase().replaceAll('.', '') ?? '';
+		if (!mailbox.endsWith('@gmailcom')) return;
+		try {
+			const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mailbox));
+			const marker = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0'));
+			const { db } = await getFirebase();
+			const { doc, increment, serverTimestamp, writeBatch } = await import('firebase/firestore');
+			const batch = writeBatch(db);
+			batch.set(doc(db, 'counted', marker.join('')), { at: serverTimestamp() });
+			batch.update(doc(db, 'stats', 'public'), { userCount: increment(1) });
+			await batch.commit();
+		} catch {
 			// non-critical, don't break auth flow
-		});
+		}
 	}
 
 	private getErrorMessage(err: unknown): string {

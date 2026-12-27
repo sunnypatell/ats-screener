@@ -58,12 +58,10 @@ describe('firebase sign-in after a failed sdk load', () => {
 });
 
 // the counter write needs firestore, so an account made without it would never be counted
-it('creates no account while firestore cannot load', async () => {
+it('opens no google sign-in while firestore cannot load', async () => {
 	pub.PUBLIC_FIREBASE_PROJECT_ID = 'p';
 	const store = await load();
-	await expect(store.signUpWithEmail('a@b.co', 'password', 'A')).rejects.toThrow(/Failed to fetch/);
 	await expect(store.signInWithGoogle()).rejects.toThrow(/Failed to fetch/);
-	expect(sdk.createAccount).not.toHaveBeenCalled();
 	expect(sdk.popup).not.toHaveBeenCalled();
 });
 

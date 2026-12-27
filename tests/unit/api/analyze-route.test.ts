@@ -22,23 +22,24 @@ const calls = () => upstream.mock.calls.map(([url]) => String(url));
 
 let n = 0;
 interface Init {
+	// what the adapter reports, or 'unknown' when it can't tell
 	ip?: string;
-	// the socket address, seen on its own when no proxy adds x-forwarded-for
-	socket?: string;
+	// what the client claims
+	forwardedFor?: string;
 	type?: string;
 	user?: object;
 }
 async function post(body: unknown, init: Init = {}) {
 	const headers = new Headers({ 'content-type': init.type ?? 'application/json' });
-	if (init.ip || !init.socket) headers.set('x-forwarded-for', init.ip ?? `10.1.0.${++n}`);
+	if (init.forwardedFor) headers.set('x-forwarded-for', init.forwardedFor);
 	const request = new Request('http://localhost/api/analyze', {
 		method: 'POST',
 		headers,
 		body: typeof body === 'string' ? body : JSON.stringify(body)
 	});
 	const getClientAddress = () => {
-		if (init.socket === 'unknown') throw new Error('address header missing');
-		return init.socket ?? '127.0.0.1';
+		if (init.ip === 'unknown') throw new Error('address header missing');
+		return init.ip ?? `10.1.0.${++n}`;
 	};
 	try {
 		return await POST({
@@ -174,17 +175,21 @@ describe('POST /api/analyze: rejected before any provider call', () => {
 		expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
 	});
 
-	it('limits by socket address without a proxy, and by x-forwarded-for behind one', async () => {
-		for (let i = 0; i < 11; i++) {
-			expect((await post('null', { socket: `10.8.0.${i}` })).status).toBe(400);
-		}
-		for (let i = 0; i < 10; i++) await post('null', { ip: '10.7.7.7', socket: `10.8.1.${i}` });
-		expect((await post('null', { ip: '10.7.7.7', socket: '10.8.1.99' })).status).toBe(429);
+	it('ignores an x-forwarded-for the client made up', async () => {
+		const spoof = (i: number) => post('null', { ip: '10.8.8.8', forwardedFor: `10.7.0.${i}` });
+		for (let i = 0; i < 10; i++) expect((await spoof(i)).status).toBe(400);
+		expect((await spoof(99)).status).toBe(429);
+	});
+
+	it('gives an ipv6 network one limit, however many addresses it uses', async () => {
+		for (let i = 0; i < 10; i++) await post('null', { ip: `2001:db8:7:7::${i}` });
+		expect((await post('null', { ip: '2001:db8:7:7:a:b:c:d' })).status).toBe(429);
+		expect((await post('null', { ip: '2001:db8:7:8::1' })).status).toBe(400);
 	});
 
 	// adapter-node throws here when a request skips the proxy named in ADDRESS_HEADER
 	it('still answers when the socket address cannot be read', async () => {
-		expect((await post('null', { socket: 'unknown' })).status).toBe(400);
+		expect((await post('null', { ip: 'unknown' })).status).toBe(400);
 	});
 
 	it('401 without a session in ldap mode', async () => {

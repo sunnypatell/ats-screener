@@ -16,7 +16,7 @@ ATS Screener implements rate limiting to protect the free-tier LLM APIs and prev
 
 Rate limiting is enforced at the SvelteKit server endpoint level:
 
-1. Each request is tracked by client IP address (from `x-forwarded-for`, or the socket address when no proxy sets that header)
+1. Each request is tracked by client IP address, as reported by the SvelteKit adapter. A header sent by the client is never trusted, and a public IPv6 network (`/64`) counts as one client
 2. If the per-minute limit is exceeded, subsequent requests receive `429 Too Many Requests`
 3. If the daily limit is exceeded, requests are blocked until the window resets
 
@@ -58,6 +58,8 @@ The error string contains either `too many requests this minute` (per-minute win
 - For high-volume use, self-host with your own API keys
 
 ## Self-Hosted Limits
+
+Behind a reverse proxy, tell the Node adapter where the client address is, or all visitors share one limit. See [Behind a reverse proxy](/docs/self-hosting/deployment/#behind-a-reverse-proxy).
 
 When self-hosting, rate limits are configurable. The actual bottleneck becomes your LLM provider's free tier:
 

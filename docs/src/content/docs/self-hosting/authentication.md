@@ -33,6 +33,8 @@ The app connects to a Firestore database named `default` (not the console's `(de
 firebase deploy --only firestore:default --project <your-project-id>
 ```
 
+Deploy them again whenever an upgrade changes `firestore.rules` (the changelog says so). The app and the rules check each other, so with older rules in place scan history stops saving.
+
 Target the database explicitly. `--only firestore:rules` matches nothing with the per-database `firebase.json` and still reports "Deploy complete".
 
 ## Active Directory (LDAP)
