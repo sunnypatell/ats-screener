@@ -121,7 +121,7 @@ export interface ScanHistoryEntry {
 }
 
 type StoredScan = Omit<ScanHistoryEntry, 'id' | 'results'> & {
-	// a json string since 0.7.1, so the rules can cap its size
+	// a json string since 0.8.0, so the rules can cap its size
 	results: string | ScoreResult[];
 };
 
