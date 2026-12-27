@@ -49,6 +49,11 @@
 	     so this attribute covers indexable, per-page noIndex, AND preview-host
 	     auto-noindex without conflict. -->
 	<meta name="robots" content={robotsContent} />
+	{#if url.hostname === PRODUCTION_HOST}
+		<!-- search console ownership, needed to verify the google sign-in branding. a self-hosted
+		     copy must not claim its domain for this project -->
+		<meta name="google-site-verification" content="0wLxtoGn-tZ7gFGa4lkgs3dAHUJ9qKRmDsbeO8giWnU" />
+	{/if}
 
 	<meta property="og:type" content={ogType} />
 	<meta property="og:site_name" content="ATS Screener" />
