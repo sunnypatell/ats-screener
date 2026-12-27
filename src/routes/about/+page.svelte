@@ -640,7 +640,7 @@
 		font-size: 1.75rem;
 		font-weight: 800;
 		color: var(--text-primary);
-		margin-bottom: 0.75rem;
+		margin: 0 auto 0.75rem;
 		text-align: center;
 	}
 
