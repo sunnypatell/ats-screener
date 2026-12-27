@@ -8,6 +8,7 @@ import { checkRateLimit } from './rate-limiter';
 import { buildProviders, PROVIDER_ENV_KEYS } from './providers';
 import { redactContactDetails } from './redact';
 import { resolveAuthMode } from '$lib/server/auth/config';
+import { clientKey } from '$lib/server/client-key';
 
 // tries each provider in sequence until one succeeds and returns JSON the client can use
 async function callLLM(
@@ -138,14 +139,14 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		return json({ error: 'no LLM providers configured', fallback: true }, { status: 503 });
 	}
 
-	// rate limiting per IP. the socket address covers a self-host with no proxy in front
-	let ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+	// only the adapter knows which address to trust, a client can send any x-forwarded-for it likes
+	let ip: string | undefined;
 	try {
-		ip ||= getClientAddress();
+		ip = getClientAddress();
 	} catch {
 		// adapter-node throws when ADDRESS_HEADER is set and the request skipped the proxy
 	}
-	const limit = checkRateLimit(ip || 'unknown');
+	const limit = checkRateLimit(clientKey(ip));
 	if (!limit.allowed) {
 		const reasonMsg =
 			limit.reason === 'minute' ? 'too many requests this minute' : 'daily limit reached';

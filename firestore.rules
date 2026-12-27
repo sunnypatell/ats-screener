@@ -5,6 +5,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function owns(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
     function optionalString(data, key, max) {
       return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= max);
     }
@@ -13,8 +17,8 @@ service cloud.firestore {
       return v is number && v >= 0 && v <= 100;
     }
 
-    // mirrors the entry scores.svelte.ts builds; results stays loosely typed because it is
-    // the llm's nested output, so the list length is the bound instead
+    // mirrors the scan scores.svelte.ts builds. results is a json string because rules can't
+    // measure nested data, and an unmeasured field could fill the database
     function validScan(d) {
       return d.keys().hasAll(['timestamp', 'mode', 'averageScore', 'passingCount', 'results'])
         && d.keys().hasOnly(['timestamp', 'mode', 'averageScore', 'passingCount', 'results',
@@ -23,7 +27,7 @@ service cloud.firestore {
         && d.mode in ['general', 'targeted']
         && score(d.averageScore)
         && d.passingCount is int && d.passingCount >= 0 && d.passingCount <= 10
-        && d.results is list && d.results.size() <= 10
+        && d.results is string && d.results.toUtf8().size() <= 100000
         && optionalString(d, 'fileName', 256)
         && optionalString(d, 'jobDescriptionSnippet', 256);
     }
@@ -41,22 +45,90 @@ service cloud.firestore {
         && d.createdAt == request.time;
     }
 
-    match /users/{userId}/scans/{scanId} {
-      allow read, delete: if signedIn() && request.auth.uid == userId;
-      allow create: if signedIn() && request.auth.uid == userId && validScan(request.resource.data);
+    function validUsage(d) {
+      return d.keys().hasOnly(['total', 'count', 'since', 'at', 'log'])
+        && d.total is int && d.count is int
+        && d.at == request.time
+        && optionalString(d, 'log', 64);
     }
 
-    // admin analytics, write-only from the client
+    // the save this request spends. `at` only matches when usage/scans is written in the same
+    // request, so an old save can't pay for a new scan
+    function save(userId) {
+      return getAfter(/databases/$(database)/documents/users/$(userId)/usage/scans).data;
+    }
+
+    // 100 saves, then a fresh start once the last one is a day old. never deletable, that would
+    // reset it
+    match /users/{userId}/usage/scans {
+      allow get: if owns(userId);
+      allow create: if owns(userId) && validUsage(request.resource.data)
+        && request.resource.data.total == 1
+        && request.resource.data.count == 1
+        && request.resource.data.since == request.time;
+      allow update: if owns(userId) && validUsage(request.resource.data)
+        && request.resource.data.total == resource.data.total + 1
+        && ((request.resource.data.since == resource.data.since
+            && request.resource.data.count == resource.data.count + 1
+            && request.resource.data.count <= 100)
+          || (request.resource.data.since == request.time
+            && request.resource.data.count == 1
+            && request.time > resource.data.since + duration.value(1, 'd')));
+    }
+
+    // five slots per account, each save overwrites the oldest
+    match /users/{userId}/scans/{slot} {
+      allow read: if owns(userId);
+      allow create, update: if owns(userId) && validScan(request.resource.data)
+        && save(userId).at == request.time
+        && string(save(userId).total % 5) == slot;
+      // deleting nothing still uses quota
+      allow delete: if owns(userId) && resource != null;
+    }
+
+    // admin analytics, write-only from the client. one entry per save
     match /scan_logs/{logId} {
-      allow create: if signedIn() && validScanLog(request.resource.data);
+      allow create: if signedIn() && validScanLog(request.resource.data)
+        && save(request.auth.uid).at == request.time
+        && save(request.auth.uid).log == logId;
     }
 
-    // landing page user counter: anyone reads it, a signed-in user can only bump it by one
+    // one count per gmail mailbox. gmail ignores dots and anything after a plus, and any other
+    // domain can hand out endless addresses
+    function countable() {
+      return signedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '').lower().matches('[^+]+@gmail[.]com');
+    }
+
+    // hashed, because the marker outlives the account it was made for
+    function mailbox() {
+      return hashing.sha256(request.auth.token.email.lower().replace('[.]', '')).toHexString().lower();
+    }
+
+    // totals around the whole request, because one request can hold many writes. must stay an
+    // int, sites reading the rest api expect integerValue
+    function bumpedByOne() {
+      let before = get(/databases/$(database)/documents/stats/public).data.userCount;
+      let after = getAfter(/databases/$(database)/documents/stats/public).data.userCount;
+      return after is int && after == before + 1;
+    }
+
+    match /counted/{hash} {
+      allow create: if countable() && hash == mailbox()
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && bumpedByOne();
+    }
+
+    // landing page user counter: anyone reads it, a new gmail user can bump it once
     match /stats/public {
       allow read: if true;
-      allow update: if signedIn()
+      allow update: if countable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userCount'])
-        && request.resource.data.userCount == resource.data.userCount + 1;
+        && !exists(/databases/$(database)/documents/counted/$(mailbox()))
+        && existsAfter(/databases/$(database)/documents/counted/$(mailbox()))
+        && bumpedByOne();
     }
   }
 }

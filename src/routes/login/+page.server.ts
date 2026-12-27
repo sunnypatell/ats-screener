@@ -17,6 +17,7 @@ import {
 	recordLoginFailure,
 	resetLoginRateLimit
 } from '$lib/server/auth/login-rate-limit';
+import { clientKey } from '$lib/server/client-key';
 import { logger } from '$lib/log';
 
 // the LDAP sign-in action. firebase/none sign-in is client-side, so a POST here
@@ -50,7 +51,7 @@ export const actions: Actions = {
 		}
 		if (!provider) throw redirect(303, '/scanner');
 
-		const ip = getClientAddress();
+		const ip = clientKey(getClientAddress());
 		const gate = checkLoginRateLimit(ip);
 		if (!gate.allowed) {
 			return fail(429, {

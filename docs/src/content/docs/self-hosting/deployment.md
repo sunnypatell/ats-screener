@@ -83,6 +83,22 @@ Set environment variables via your container orchestrator (Docker Compose, Kuber
 When people open the app over plain HTTP, without a TLS proxy, also set `ORIGIN` to the exact address they use, for example `ORIGIN=http://ats.corp.example.com:3000`. Without it the Active Directory sign-in form is rejected.
 :::
 
+### Behind a reverse proxy
+
+The rate limits and the Active Directory lockout count attempts per client address. Behind nginx, Caddy, Traefik or a load balancer, the Node server only sees the proxy's address, so tell it which header carries the real one:
+
+```bash
+ADDRESS_HEADER=x-forwarded-for
+# only with more than one proxy in front: how many there are
+XFF_DEPTH=2
+```
+
+Without it, all visitors share one limit of 10 scans a minute.
+
+:::caution
+Set `ADDRESS_HEADER` only when the app can be reached solely through the proxy. A client that connects directly could otherwise send the header itself and get a new limit with every request.
+:::
+
 ## Custom Domain
 
 After deploying to Vercel:

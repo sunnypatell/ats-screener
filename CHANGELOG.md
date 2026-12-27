@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+security release. thanks to **Alex Pavlunenko**, who reported the rate limit bypass and the unlimited firestore writes privately and with clear steps. the other limits below came out of fixing those two. no user data was exposed, and the hosted app shows no sign of abuse.
+
+**self-hosters, before you upgrade:**
+
+- behind a reverse proxy, set `ADDRESS_HEADER=x-forwarded-for` ([how](https://ats-screener.vercel.app/docs/self-hosting/deployment/#behind-a-reverse-proxy)). without it all visitors now share one rate limit.
+- with firebase, deploy `firestore.rules` together with this version. history doesn't save while the two are out of step.
+
+### Security
+
+- **the scan rate limit could be bypassed on self-hosted servers.** it read the client address from `x-forwarded-for`, which any client can set, so a new value per request meant no limit. the address now comes from the server adapter only. vercel replaces that header itself, so the hosted app was not affected.
+- **a burst of parallel scans could pass the limit on the hosted app**, because every server instance counts on its own: 70 of 100 got through instead of 10. a vercel firewall rule now also caps each address across instances. a self-hosted server runs as one process and was not affected.
+- **one signed-in account could raise the public user counter without end.** each gmail mailbox now counts once, ever, together with a marker that outlives the account, so signing up again or using another spelling of the address doesn't count twice. the rules compare the total before and after the whole request, and only accept a whole number.
+- **one account could write scans and log entries without limit.** each save now spends one of 100 a day, checked by the rules in the same request as the scan and its log entry. an account holds five scans, each with a size limit, where it could store any number of up to 1 MB each.
+- **an ipv6 user could change address within their own network** and get a fresh rate limit or ldap lockout each time. a whole public `/64` now counts as one client, machines on a private network still count alone.
+- **the scan rate limiter remembers a bounded number of addresses**, so a flood of them can't fill the server's memory.
+
+### Changed
+
+- **the user counter only counts new google sign-ups with a gmail address.** other addresses can be created by a script, so they no longer raise it. nothing changes about using them.
+- **the ai feedback in saved scans is stored as one json string**, so the rules can measure it. scans saved by earlier versions still open.
+
 ## [0.7.0] - 2026-12-23
 
 efficiency release. the service worker was causing 82% of the hosted app's edge requests, and fixing that led to a pass over every part of the app, each measured against production before and after. rule-based scores are identical, and everything still runs on free tiers. nothing changes for self-hosters beyond the fixes below.

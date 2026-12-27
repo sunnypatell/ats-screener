@@ -1,5 +1,6 @@
 // per-IP in-memory rate limiter
-// dies with the instance (no distributed lock); fine on Vercel hobby/single instance
+// dies with the instance (no distributed lock). on the hosted app a vercel firewall rule
+// caps each IP across instances
 // upgrade path: swap the Maps for a kv-backed adapter without changing the public API
 
 const rateLimits = new Map<string, { count: number; resetAt: number }>();
@@ -9,6 +10,8 @@ const MAX_RPD = 200;
 // expired entries go within this interval of the next scan. the privacy notice says an ip is
 // kept for up to a day, and walking the maps on every request would be O(n)
 const CLEANUP_INTERVAL_MS = 30_000;
+// bounds memory when a flood of addresses arrives between cleanups
+const MAX_TRACKED = 50_000;
 let lastCleanupAt = 0;
 
 // in-memory counters surfaced by /api/admin/rate-limit-stats. zero storage,
@@ -24,6 +27,13 @@ const stats = {
 
 export type RateLimitResult =
 	{ allowed: true } | { allowed: false; reason: 'minute' | 'daily'; retryAfterSec: number };
+
+// maps iterate in insertion order, so the first key is the oldest window
+function track(limits: typeof rateLimits, ip: string, resetAt: number): void {
+	limits.delete(ip);
+	if (limits.size >= MAX_TRACKED) limits.delete(limits.keys().next().value!);
+	limits.set(ip, { count: 1, resetAt });
+}
 
 export function checkRateLimit(ip: string): RateLimitResult {
 	stats.totalChecks += 1;
@@ -60,10 +70,10 @@ export function checkRateLimit(ip: string): RateLimitResult {
 
 	// both windows have headroom - increment both
 	if (minute && now < minute.resetAt) minute.count++;
-	else rateLimits.set(ip, { count: 1, resetAt: now + 60_000 });
+	else track(rateLimits, ip, now + 60_000);
 
 	if (day && now < day.resetAt) day.count++;
-	else dailyLimits.set(ip, { count: 1, resetAt: now + 86_400_000 });
+	else track(dailyLimits, ip, now + 86_400_000);
 
 	stats.totalAllowed += 1;
 	return { allowed: true };
@@ -90,5 +100,6 @@ export function getRateLimitStats() {
 // exported constants so tests can drive the limiter without magic numbers
 export const RATE_LIMIT_CONFIG = {
 	MAX_RPM,
-	MAX_RPD
+	MAX_RPD,
+	MAX_TRACKED
 } as const;

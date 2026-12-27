@@ -37,10 +37,11 @@ import { actions } from '../../../../src/routes/login/+page.server';
 let n = 0;
 const freshIp = () => `10.2.0.${++n}`;
 
-async function signIn(ip: string, password = 'wrong') {
+async function signIn(ip: string | undefined, password = 'wrong', headers = {}) {
 	const url = new URL('https://ats.example/login');
 	const request = new Request(url, {
 		method: 'POST',
+		headers,
 		body: new URLSearchParams({ username: 'jdoe', password })
 	});
 	const event = { request, url, cookies: { set: vi.fn() }, getClientAddress: () => ip };
@@ -113,6 +114,18 @@ describe('ldap sign-in lockout', () => {
 		directory.down = '';
 		expect((await signIn(ip)).data?.message).toMatch(/incorrect username or password/i);
 		expect((await signIn(ip, 'right')).status).toBe(429);
+	});
+
+	it('counts a public ipv6 network once and ignores a forged address header', async () => {
+		for (let i = 1; i <= 5; i++) {
+			const forged = { 'x-forwarded-for': freshIp() };
+			expect((await signIn(`2001:db8:5:6::${i}`, 'wrong', forged)).status).toBe(401);
+		}
+		expect((await signIn('2001:db8:5:6::9', 'right')).status).toBe(429);
+	});
+
+	it('still signs people in when the server reports no address', async () => {
+		expect((await signIn(undefined, 'right')).status).toBe(303);
 	});
 
 	it('starts over after a successful sign-in', async () => {
