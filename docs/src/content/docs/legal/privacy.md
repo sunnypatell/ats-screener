@@ -1,11 +1,11 @@
 ---
 title: Privacy and Data Handling
 description: How ATS Screener collects, uses, retains, and protects your data. A non-commercial student portfolio project run from Ontario, Canada, open to users worldwide.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-28
 ---
 
 :::note
-Plain language. No legalese. The author is not a lawyer. Last updated 2026-12-27.
+Plain language. No legalese. The author is not a lawyer. Last updated 2026-12-28.
 :::
 
 ## What this is (and what it is not)
@@ -56,6 +56,13 @@ Whether or not a given law strictly applies, we operate as if a baseline of good
 - Your profile photo, if available.
 - We never see or store your password.
 
+**If you sign in with Google:**
+
+- **What we get:** your name, email address and profile photo. The app asks Google for nothing else, so it can't see your Gmail, Drive, Calendar or contacts.
+- **What it's for:** creating your account, showing your name and photo in the app, putting your name on the reports and badges you download, and the scan log and user count described below.
+- **Who holds it:** Firebase, the Google service that runs our sign-in and database. We do not sell it or share it with anyone else, it is not sent to the AI providers, and it is not used to train AI models.
+- **How to remove it:** email us and we will delete your account. You can also disconnect the app from your [Google account](https://myaccount.google.com/connections) at any time.
+
 **Scan history**, capped at your 5 most recent scans:
 
 - Numeric scores per ATS profile.
@@ -101,7 +108,7 @@ The full prompt and the raw provider response are not retained on our servers as
 
 ## Where account data lives
 
-Account info and scan history are stored in a managed cloud database operated by a well-known third-party provider, with access restricted to your account. Like most cloud services, that provider may store data in regions outside Canada and outside your home country. Data in transit is encrypted with TLS, and the provider encrypts data at rest.
+Account info and scan history are stored in Firebase, a managed cloud service run by Google, with access restricted to your account. Like most cloud services, that provider may store data in regions outside Canada and outside your home country. Data in transit is encrypted with TLS, and the provider encrypts data at rest.
 
 ## How long we keep it
 
